@@ -635,7 +635,16 @@ test('목록이 어느 길로 오든(읽기·워커의 알림) 그려지면 기�
   const apply = /\nfunction apply\(snap: Snapshot\): void \{\n([\s\S]*?)\n\}\n/.exec(PANEL_SRC)?.[1] ?? ''
   // 늦게 온 옛 목록은 그리지 않으므로 세지 않는다. 그린 때에만 알린다 (오류 글씨를 지우는 곳과 같다)
   assert.match(apply, /^  if \(snap\.rev < rev\) return[^\n]*\n/)
-  assert.match(apply, /\$\('err'\)\.style\.display = 'none'\n  sessionReads\.applied\(\)[^\n]*\n  render\(\)$/)
+  assert.match(apply, /\$\('err'\)\.style\.display = 'none'\n  render\(\)\n  sessionReads\.applied\(\)[^\n]*$/)
+})
+
+test('목록을 그리다가 예외가 나면 그 읽기는 실패로 남는다: 다 그린 뒤에야 제대로 왔다고 알린다 (오류 글씨가 뜨고 3초 뒤 다시 읽는다)', () => {
+  const apply = /\nfunction apply\(snap: Snapshot\): void \{\n([\s\S]*?)\n\}\n/.exec(PANEL_SRC)?.[1] ?? ''
+  // 그리기(render)가 먼저, 알림(applied)이 그 뒤다. 거꾸로면 그리다 난 예외가 '이미 제대로 온 읽기'의 실패로 묻힌다 (retryRead 는 알린 뒤의 실패를 알리지 않는다)
+  assert.match(apply, /\n  render\(\)\n  sessionReads\.applied\(\)[^\n]*$/)
+  assert.ok(!/sessionReads\.applied\(\)[\s\S]*render\(\)/.test(apply))
+  // 그리지 못한 내용은 그린 것으로 적지 않는다: 다시 읽어 온 목록이 같은 내용이어도 그 자리를 다시 그린다
+  assert.match(PANEL_SRC, /function setHtml\(el: Element, html: string\): boolean \{\n  if \(drawn\.get\(el\) === html\) return false\n  el\.innerHTML = html\n  drawn\.set\(el, html\)\n  return true\n\}/)
 })
 
 test('✓✓ 가 숨을 때 그 버튼에 초점이 있었으면 활성 분류 탭으로 옮긴다 (Enter 로 완료를 모두 옮긴 뒤 초점이 BODY 로 빠지지 않게)', () => {
