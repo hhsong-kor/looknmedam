@@ -1162,10 +1162,13 @@ export default function activate(orca: OrcaWorkerApi): void {
     const known = new Set([...rows.values()].map((r) => r.workspaceId))
     const sweepIdle = Date.now() - idleSweepAt >= IDLE_SWEEP_MS
     if (sweepIdle) idleSweepAt = Date.now()
+    // 워크스페이스 목록이 잘려 왔으면(truncated), 거기 빠졌지만 줄이 있는 워크스페이스는 없어진 것이 아니다 → 따로 읽어 본다 (못 읽으면 그 줄을 그대로 둔다)
+    const missing = allWorkspaces ? [] : [...known].filter((id): id is string => !!id && !names.has(id))
     const targets: (string | undefined)[] = minor() >= 10
       ? workspaces
           .filter((w) => sweepIdle || unread.has(w.id) || !w.status || w.status.state !== 'inactive' || w.status.terminalCount > 0 || known.has(w.id))
           .map((w) => w.id)
+          .concat(missing)
       : [undefined]
     syncStats = {
       total: workspaces.length,
@@ -1175,7 +1178,8 @@ export default function activate(orca: OrcaWorkerApi): void {
     }
 
     const seen = new Set<string>()
-    const failed = new Set<string | null>()
+    // 옛 Orca(host API 1.10 전)는 워크스페이스를 골라 읽지 못한다 → 잘린 목록에 빠진 것은 못 읽은 것으로 둔다
+    const failed = new Set<string | null>(minor() >= 10 ? [] : missing)
     const missingTitle = new Set<string>() // 제목을 세션 기록에서 찾아야 하는 워크스페이스
     for (const workspaceId of targets) {
       let agents
@@ -1278,15 +1282,17 @@ export default function activate(orca: OrcaWorkerApi): void {
     void refreshPreviews()
     void checkBackground() // 다시 읽기(20초)마다 불리지만, 한 터미널은 1분에 한 번만 읽는다
     watchWaits()
-    // 저장해 둔 확인 표시는 모두 읽어 낸 때에만 거른다 (일부만 읽힌 상태로 거르면 지워지면 안 될 것까지 지워진다)
-    if (failed.size === 0) {
+    // 저장해 둔 확인 표시는 모두 읽어 낸 때에만 거른다 (일부만 읽힌 상태로 거르면 지워지면 안 될 것까지 지워진다).
+    // 워크스페이스 목록이 잘려 온 때도 일부만 읽힌 것이다: 거기 빠진 워크스페이스의 세션은 아직 줄이 없을 수 있다
+    const complete = allWorkspaces && failed.size === 0
+    if (complete) {
       dismissed = new Map([...dismissed].filter(([k]) => rows.has(k)))
       stops = new Map([...stops].filter(([k]) => rows.has(k)))
     }
     saveDismissed()
-    saveHidden(failed.size === 0)
+    saveHidden(complete)
     saveStops()
-    savePanes(failed.size === 0)
+    savePanes(complete)
     // 빠진 터미널 줄 가운데 터미널까지 닫힌 것을 칸에 넣는다 (Orca 에 터미널 목록을 묻는다. 빠진 줄이 없으면 묻지 않는다)
     if (gone.length || pendingClosed.length) await recordClosed(gone)
     if (stopped) return

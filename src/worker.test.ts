@@ -4514,3 +4514,89 @@ test('저장해 둔 기록: 최근에 닫은 세션을 못 읽은 동안 새로 
   assert.deepEqual(worker.refusals, [])
   await worker.deactivate()
 })
+
+test('워크스페이스 목록이 잘려 오면(truncated), 거기 빠진 워크스페이스의 세션과 표시는 그대로 둔다 (다 읽힌 뒤에만 거둔다)', async () => {
+  let cut = false
+  const list = [agent('t1', 'working', '일하는 중'), agent('t2', 'done', '확인한 것', T0 - 60_000), agent('t3', 'done', '멈춘 것', T0 - 60_000)]
+  const h = mockHost({
+    results: {
+      // 잘린 응답에는 w2 만 있다 (w1 은 뒤쪽이라 빠졌다)
+      'workspace.list': () => (cut ? { workspaces: [WS.workspaces[1]], truncated: true } : WS),
+      'agents.list': (p: { workspaceId?: string }) => ({ agents: p?.workspaceId === 'w1' ? list : [] })
+    },
+    settings: { notifyWaiting: true, notifyDone: false },
+    storage: { ...KO, prefs: PREFS0, dismissed: { t2: T0 }, stopped: { t3: T0 } }
+  })
+  const worker = await mountWorker(main, { host: h })
+  const full = await worker.request('sessions.get')
+  assert.deepEqual(full.rows.map((r) => r.key), ['t3', 't1', 't2'])
+  cut = true
+  let snap = await worker.request('sessions.refresh')
+  assert.deepEqual(snap.rows.map((r) => [r.key, r.workspaceName, r.dismissed, !!r.stopped]), [['t3', 'my-app', false, true], ['t1', 'my-app', false, false], ['t2', 'my-app', true, false]])
+  const stored = () => {
+    const s = h.data().storage as { dismissed: Record<string, number>; stopped: Record<string, number> }
+    return [s.dismissed, s.stopped]
+  }
+  assert.deepEqual(stored(), [{ t2: T0 }, { t3: T0 }])
+  // 다 읽히면(잘리지 않은 목록) 그때 없는 것을 거둔다
+  cut = false
+  list.length = 1
+  snap = await worker.request('sessions.refresh')
+  assert.deepEqual(snap.rows.map((r) => r.key), ['t1'])
+  assert.deepEqual(stored(), [{}, {}])
+  assert.deepEqual(worker.refusals, [])
+  await worker.deactivate()
+})
+
+test('워크스페이스 목록이 잘려 온 채 시작하면, 아직 줄이 없는 워크스페이스의 저장해 둔 표시를 거두지 않는다', async () => {
+  let cut = true
+  const saved = { dismissed: { t2: T0 }, hidden: { t9: T0 }, stopped: { t2: T0 }, panes: { 's:gone': CHAT_PANE } }
+  const h = mockHost({
+    results: {
+      'workspace.list': () => (cut ? { workspaces: [WS.workspaces[1]], truncated: true } : WS),
+      'agents.list': (p: { workspaceId?: string }) => ({ agents: p?.workspaceId === 'w1' ? [agent('t2', 'done', '확인한 멈춤', T0 - 60_000)] : [] })
+    },
+    settings: { notifyWaiting: true, notifyDone: false },
+    storage: { ...KO, prefs: PREFS0, ...saved }
+  })
+  const marks = () => {
+    const s = h.data().storage as Record<string, unknown>
+    return { dismissed: s.dismissed, hidden: s.hidden, stopped: s.stopped, panes: s.panes }
+  }
+  const worker = await mountWorker(main, { host: h })
+  assert.deepEqual((await worker.request('sessions.get')).rows, []) // w1 은 잘린 목록에 없고 줄도 아직 없다
+  assert.deepEqual(marks(), saved)
+  // 다 읽히면 표시를 그 줄에 붙이고, 그때 없는 세션의 것만 거둔다
+  cut = false
+  const snap = await worker.request('sessions.refresh')
+  assert.deepEqual(snap.rows.map((r) => [r.key, r.dismissed, !!r.stopped]), [['t2', true, true]])
+  assert.deepEqual(marks(), { dismissed: { t2: T0 }, hidden: {}, stopped: { t2: T0 }, panes: {} })
+  assert.deepEqual(worker.refusals, [])
+  await worker.deactivate()
+})
+
+test('워크스페이스 목록이 잘려 왔을 때 빠진 워크스페이스는 따로 읽는다: 닫힌 세션은 빠지고, 그 읽기가 실패하면 줄을 그대로 둔다', async () => {
+  let cut = false
+  let fail = false
+  const list = [agent('t1', 'working', 'a'), agent('t2', 'working', 'b')]
+  const h = mockHost({
+    results: {
+      'workspace.list': () => (cut ? { workspaces: [WS.workspaces[1]], truncated: true } : WS),
+      'agents.list': (p: { workspaceId?: string }) => {
+        if (p?.workspaceId !== 'w1') return { agents: [] }
+        if (fail) throw hostError('rate_limited', '요청이 너무 많습니다', 500)
+        return { agents: list }
+      }
+    },
+    storage: KO
+  })
+  const worker = await mountWorker(main, { host: h })
+  assert.deepEqual((await worker.request('sessions.get')).rows.map((r) => r.key), ['t1', 't2'])
+  cut = true
+  list.length = 1 // t2 의 터미널을 닫았다
+  assert.deepEqual((await worker.request('sessions.refresh')).rows.map((r) => r.key), ['t1'])
+  fail = true
+  assert.deepEqual((await worker.request('sessions.refresh')).rows.map((r) => r.key), ['t1'])
+  assert.deepEqual(worker.refusals, [])
+  await worker.deactivate()
+})
