@@ -111,7 +111,7 @@ type Messages = {
   strengthTitle: string
   strength: { soft: string; normal: string; strong: string }
   viewDemo: string
-  size: { normal: string; large: string; xlarge: string; xxlarge: string; xxxlarge: string }
+  size: { small: string; normal: string; large: string; xlarge: string; xxlarge: string; xxxlarge: string }
   /** 캐릭터 크기 미리보기 칩의 제목 (#13) */
   sizeDemo: string
   /** 설정 화면 '보관' 부분 (워커가 저장하는 prefs.keepDays) */
@@ -226,7 +226,7 @@ export const MESSAGES: Record<Lang, Messages> = {
     strengthTitle: 'Strength',
     strength: { soft: 'Subtle', normal: 'Normal', strong: 'Strong' },
     viewDemo: 'Workspace you are viewing',
-    size: { normal: 'Normal', large: 'Large', xlarge: 'Extra large', xxlarge: 'Huge', xxxlarge: 'Largest' },
+    size: { small: 'Small', normal: 'Normal', large: 'Large', xlarge: 'Extra large', xxlarge: 'Huge', xxxlarge: 'Largest' },
     sizeDemo: 'Preview',
     keepTitle: 'Retention',
     keepLabel: 'Keep finished sessions',
@@ -330,7 +330,7 @@ export const MESSAGES: Record<Lang, Messages> = {
     strengthTitle: '진하기',
     strength: { soft: '옅게', normal: '보통', strong: '진하게' },
     viewDemo: '보고 있는 워크스페이스',
-    size: { normal: '보통', large: '크게', xlarge: '아주 크게', xxlarge: '훨씬 크게', xxxlarge: '가장 크게' },
+    size: { small: '작게', normal: '보통', large: '크게', xlarge: '아주 크게', xxlarge: '훨씬 크게', xxxlarge: '가장 크게' },
     sizeDemo: '미리보기',
     keepTitle: '보관',
     keepLabel: '끝난 세션 보관',
@@ -433,7 +433,7 @@ export const MESSAGES: Record<Lang, Messages> = {
     strengthTitle: '浓度',
     strength: { soft: '浅', normal: '标准', strong: '深' },
     viewDemo: '正在查看的工作区',
-    size: { normal: '标准', large: '大', xlarge: '特大', xxlarge: '超特大', xxxlarge: '最大' },
+    size: { small: '小', normal: '标准', large: '大', xlarge: '特大', xxlarge: '超特大', xxxlarge: '最大' },
     sizeDemo: '预览',
     keepTitle: '保留',
     keepLabel: '保留已结束的会话',
@@ -536,7 +536,7 @@ export const MESSAGES: Record<Lang, Messages> = {
     strengthTitle: '濃さ',
     strength: { soft: '淡い', normal: '標準', strong: '濃い' },
     viewDemo: '表示中のワークスペース',
-    size: { normal: '標準', large: '大', xlarge: '特大', xxlarge: '超特大', xxxlarge: '最大' },
+    size: { small: '小', normal: '標準', large: '大', xlarge: '特大', xxlarge: '超特大', xxxlarge: '最大' },
     sizeDemo: 'プレビュー',
     keepTitle: '保持',
     keepLabel: '終了したセッションの保持',

@@ -124,24 +124,24 @@ export function slotJobs(): { next(): number; take(slot: PictureSlot, job: numbe
 }
 
 /** 칩의 캐릭터 크기. 보통은 예전부터 쓰던 크기 그대로다.
- *  이름은 저장소에 남는 값이라 바꾸지 않는다: 앞의 셋은 0.22 까지의 값 그대로이고, 더 큰 두 단계는 뒤에 붙였다 (#13) */
-export const SIZES = ['normal', 'large', 'xlarge', 'xxlarge', 'xxxlarge'] as const
+ *  이름은 저장소에 남는 값이라 바꾸지 않는다: 보통·크게·아주 크게는 0.22 까지의 값 그대로이고, 더 큰 두 단계는 뒤에(#13), 작게는 앞에 붙였다 */
+export const SIZES = ['small', 'normal', 'large', 'xlarge', 'xxlarge', 'xxxlarge'] as const
 export type Size = (typeof SIZES)[number]
 export const SIZE_KEY = 'size'
-export const SIZE_PX: Record<Size, number> = { normal: 28, large: 36, xlarge: 48, xxlarge: 64, xxxlarge: 80 }
+export const SIZE_PX: Record<Size, number> = { small: 22, normal: 28, large: 36, xlarge: 48, xxlarge: 64, xxxlarge: 80 }
 
 /** 저장소 값 검사. 모르는 값은 보통 */
 export function parseSize(v: unknown): Size {
   return SIZES.find((s) => s === v) ?? 'normal'
 }
 
-/** 크기에 맞춘 CSS(Cascading Style Sheets) 변수. 내 그림의 상태 표시(badge)도 같은 비율(그림 28px 에 표시 12px·글자 8px)로 키운다 */
+/** 크기에 맞춘 CSS(Cascading Style Sheets) 변수. 내 그림의 상태 표시(badge)도 같은 비율(그림 28px 에 표시 12px·글자 8px)로 맞춘다 */
 export function sizeVars(size: Size): Record<'--art' | '--badge' | '--badge-font', string> {
   const px = SIZE_PX[size]
   return { '--art': `${px}px`, '--badge': `${Math.round((px * 12) / 28)}px`, '--badge-font': `${Math.round((px * 8) / 28)}px` }
 }
 
-/** 설정 화면의 '캐릭터 크기' 부분: 다섯 단계 중 하나를 고르고 (지금 크기만 눌린 상태), 바로 아래 미리보기 칩으로 그 크기를 본다 (#13).
+/** 설정 화면의 '캐릭터 크기' 부분: 여섯 단계 중 하나를 고르고 (지금 크기만 눌린 상태), 바로 아래 미리보기 칩으로 그 크기를 본다 (#13).
  *  설정 화면에서는 목록이 숨어 있어, 미리보기가 없으면 목록으로 돌아가야 고른 크기가 보인다.
  *  미리보기는 목록의 칩과 같은 클래스(.chip·.art)로 그려 크기·모양이 같고, 지금 쓰는 캐릭터(작업 중 그림)를 보여 준다.
  *  누르는 곳이 아니라서 data-open·tabindex 가 없고, 화면 낭독기에는 눌린 버튼이 크기를 알리므로 읽히지 않게 한다 */

@@ -71,7 +71,7 @@ body { padding:10px; box-sizing:border-box; user-select:none; }
 .chip.here:not(.behind).st-idle:not(.opening) { opacity:1; }
 .chip.opening { opacity:.6; transform:scale(.98); } .chip:focus-visible { outline:2px solid var(--orca-ring, #4263EB); outline-offset:1px; }
 /* 캐릭터 크기는 ⚙ 에서 고른다 (--art, 내 그림의 상태 표시는 --badge·--badge-font). 기본은 28px */
-.art { flex:none; width:var(--art, 28px); height:var(--art, 28px); align-self:flex-start; margin-top:2px; } .art svg { width:100%; height:100%; display:block; }
+.art { flex:none; width:var(--art, 28px); height:var(--art, 28px); align-self:flex-start; margin-top:max(2px, (32px - var(--art, 28px)) / 2); } .art svg { width:100%; height:100%; display:block; }
 /* 내 캐릭터: 동그랗게 자른 그림 + 오른쪽 아래 상태 표시 (그림만으로는 상태를 모르니) */
 .art img, .pic img { width:100%; height:100%; display:block; border-radius:50%; object-fit:cover; }
 .art.badge { position:relative; }
