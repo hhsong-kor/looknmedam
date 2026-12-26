@@ -312,10 +312,16 @@ export default function activate(orca: OrcaWorkerApi): void {
   }
 
   // ── 완료 확인 표시 저장 (바뀌었을 때만) ────────────────────────────────
+  /** 저장해 둔 기록 가운데 아직 읽어 내지 못한 것 (시작할 때 저장소 읽기가 실패했다). 못 읽은 기록은 저장하지 않는다:
+   *  이번 실행에서 생긴 것만으로 저장해 둔 것을 덮게 된다. 다시 읽기(sync)마다 다시 읽어, 읽히면 그 사이 생긴 것과 합친다 (설정의 prefsRead 와 같다) */
+  const unloaded = new Set([DISMISSED, HIDDEN, STOPPED, PANES, CLOSED])
+  /** 못 읽은 기록이 있는 동안 이번 실행에서 상태가 바뀐 줄. 뒤늦게 읽힌 옛 표시를 이 줄에는 붙이지 않는다 (그 표시를 한 뒤에 다시 일했다) */
+  const turned = new Set<string>()
   /** 저장할 모양: 키 순서로 늘어놓은 객체 (같은 내용이면 같은 글자가 되게) */
   const byKey = (marks: ReadonlyMap<string, number>) => Object.fromEntries([...marks].sort(([a], [b]) => a.localeCompare(b)))
   let lastSaved = ''
   const saveDismissed = () => {
+    if (unloaded.has(DISMISSED)) return
     const obj = byKey(dismissed)
     const sig = JSON.stringify(obj)
     if (sig === lastSaved) return
@@ -328,6 +334,7 @@ export default function activate(orca: OrcaWorkerApi): void {
   let lastHidden = ''
   /** prune: 모든 워크스페이스를 다 읽어 낸 뒤에만 사라진 세션 표시를 버린다 (일부만 읽힌 때 버리면 안 됨) */
   const saveHidden = (prune = false) => {
+    if (unloaded.has(HIDDEN)) return
     if (prune) for (const key of [...hidden.keys()]) if (!rows.has(key)) hidden.delete(key)
     const obj = byKey(hidden)
     const sig = JSON.stringify(obj)
@@ -340,6 +347,7 @@ export default function activate(orca: OrcaWorkerApi): void {
 
   let lastStops = ''
   const saveStops = () => {
+    if (unloaded.has(STOPPED)) return
     const obj = byKey(stops)
     const sig = JSON.stringify(obj)
     if (sig === lastStops) return
@@ -350,9 +358,10 @@ export default function activate(orca: OrcaWorkerApi): void {
   }
 
   let lastPanes = ''
-  const panesObj = () => Object.fromEntries([...chatPanes].sort(([a], [b]) => a.localeCompare(b)))
+  const panesObj = (panes: ReadonlyMap<string, string> = chatPanes) => Object.fromEntries([...panes].sort(([a], [b]) => a.localeCompare(b)))
   /** prune: saveHidden 과 같다 (모든 워크스페이스를 다 읽어 낸 뒤에만 사라진 행의 paneKey 를 버린다) */
   const savePanes = (prune = false) => {
+    if (unloaded.has(PANES)) return
     if (prune) for (const key of [...chatPanes.keys()]) if (!rows.has(key)) chatPanes.delete(key)
     const obj = panesObj()
     const sig = JSON.stringify(obj)
@@ -365,6 +374,7 @@ export default function activate(orca: OrcaWorkerApi): void {
 
   let lastClosed = ''
   const saveClosed = () => {
+    if (unloaded.has(CLOSED)) return
     const sig = JSON.stringify(closed)
     if (sig === lastClosed) return
     lastClosed = sig
@@ -419,6 +429,7 @@ export default function activate(orca: OrcaWorkerApi): void {
   const apply = (next: Row) => {
     const prev = rows.get(next.key)
     const changed = !prev || prev.state !== next.state
+    if (prev && changed && unloaded.size) turned.add(next.key)
     // Orca 가 승인 대기가 아니라고 하거나 새로 승인 대기가 됐으면, 화면으로 한 추정은 버리고 처음부터 다시 본다
     // (작업 중으로 바꿔 둔 줄에 다시 온 승인 대기 이벤트는 여기까지 오지 않는다: 이벤트 처리에서 화면부터 다시 본다)
     if (!isWaiting(next.state) || changed) waits.delete(next.key)
@@ -1289,46 +1300,65 @@ export default function activate(orca: OrcaWorkerApi): void {
   /** 저장해 둔 표시를 다 읽기 전에 온 이벤트. 바로 처리하면 그 줄이 저장한 표시를 모른 채 생겨 표시가 지워진다
    *  → 모아 두었다가 읽은 뒤에 온 순서대로 처리한다 (다 읽은 뒤에는 null) */
   let early: (() => void)[] | null = []
-  const boot = Promise.allSettled([
-    orca.storage.get(DISMISSED).then((v) => {
+  /** 저장소에서 읽은 값 → key → 시각 (모양이 틀린 것은 버린다) */
+  const marksOf = (v: unknown): Map<string, number> =>
+    new Map(v && typeof v === 'object' && !Array.isArray(v) ? Object.entries(v).filter((e): e is [string, number] => typeof e[1] === 'number') : [])
+  /** 저장해 둔 표시를 지금 가진 것에 합친다. 시작할 때는 가진 것도 줄도 없어 그대로 읽는 것과 같다.
+   *  뒤늦게 읽혔을 때: 이번 실행에서 한 표시가 있으면 그것을 두고, 그 줄이 이번 실행에서 다시 일했으면(지금 완료가 아니거나 상태가 바뀐 적이 있으면)
+   *  옛 표시는 버린다. 남긴 것은 아직 목록과 맞춰 보지 않은 것으로 두고(pending → settleMarks), 이미 있는 줄에는 flag 를 켠다 (apply 가 표시를 지우지 않게) */
+  const adopt = (marks: Map<string, number>, saved: ReadonlyMap<string, number>, pending: Set<string>, flag?: 'dismissed' | 'stopped') => {
+    for (const [key, at] of saved) {
+      if (marks.has(key)) continue
+      const row = rows.get(key)
+      if (row && (row.state !== 'done' || turned.has(key))) continue
+      marks.set(key, at)
+      pending.add(key)
+      if (row && flag) rows.set(key, { ...row, [flag]: true })
+    }
+  }
+  /** 저장해 둔 기록 하나를 읽어 들인다 (시작할 때, 그리고 그때 못 읽은 것을 다시 읽을 때) */
+  const loaders: Record<string, (v: unknown) => void> = {
+    [DISMISSED]: (v) => {
       if (Array.isArray(v)) {
         legacy = true // lastSaved 는 비워 둔다 → 다음 저장 때 새 형식으로 쓴다
-        dismissed = new Map(v.filter((x): x is string => typeof x === 'string').map((k) => [k, 0]))
-        return
+        // 옛 저장값에는 시각이 없다 → 읽은 때를 표시한 시각으로 둔다
+        return adopt(dismissed, new Map(v.filter((x): x is string => typeof x === 'string').map((k) => [k, Date.now()])), unchecked, 'dismissed')
       }
-      if (v && typeof v === 'object') {
-        dismissed = new Map(Object.entries(v).filter((e): e is [string, number] => typeof e[1] === 'number'))
-      }
-      lastSaved = JSON.stringify(byKey(dismissed))
-    }),
-    orca.storage.get(HIDDEN).then((v) => {
+      const saved = marksOf(v)
+      lastSaved = JSON.stringify(byKey(saved))
+      adopt(dismissed, saved, unchecked, 'dismissed')
+    },
+    [HIDDEN]: (v) => {
+      const saved = marksOf(v)
+      lastHidden = JSON.stringify(byKey(saved))
+      adopt(hidden, saved, unchecked)
+    },
+    [STOPPED]: (v) => {
+      const saved = marksOf(v)
+      lastStops = JSON.stringify(byKey(saved))
+      adopt(stops, saved, uncheckedStops, 'stopped')
+    },
+    [PANES]: (v) => {
+      const saved = new Map<string, string>()
       if (v && typeof v === 'object' && !Array.isArray(v)) {
-        hidden = new Map(Object.entries(v).filter((e): e is [string, number] => typeof e[1] === 'number'))
+        for (const [k, p] of Object.entries(v)) if (typeof p === 'string' && p && p !== k) saved.set(k, p)
       }
-      lastHidden = JSON.stringify(byKey(hidden))
-    }),
-    orca.storage.get(STOPPED).then((v) => {
-      if (v && typeof v === 'object' && !Array.isArray(v)) {
-        stops = new Map(Object.entries(v).filter((e): e is [string, number] => typeof e[1] === 'number'))
-      }
-      lastStops = JSON.stringify(byKey(stops))
-    }),
-    orca.storage.get(PANES).then((v) => {
-      if (v && typeof v === 'object' && !Array.isArray(v)) {
-        for (const [k, p] of Object.entries(v)) if (typeof p === 'string' && p && p !== k) chatPanes.set(k, p)
-      }
-      lastPanes = JSON.stringify(panesObj())
-    }),
-    orca.storage
-      .get(CLOSED)
-      .then((v) => {
-        closed = parseClosed(v)
-        lastClosed = JSON.stringify(closed)
-      })
-      // 못 읽었으면 빈 목록을 저장해 두었던 것을 덮어쓰지 않는다 (새로 닫은 것이 생기면 그때 쓴다)
-      .catch(() => {
-        lastClosed = JSON.stringify([])
-      }),
+      lastPanes = JSON.stringify(panesObj(saved))
+      for (const [k, p] of saved) if (!chatPanes.has(k)) chatPanes.set(k, p) // 이번 실행의 이벤트로 알게 된 것이 더 새롭다
+    },
+    [CLOSED]: (v) => {
+      const saved = parseClosed(v)
+      lastClosed = JSON.stringify(saved)
+      closed = parseClosed([...closed, ...saved]) // 이번 실행에서 닫은 것과 합친다 (최근 순, 같은 세션은 나중 것, 개수 제한)
+    }
+  }
+  /** 못 읽으면 unloaded 에 남는다 (저장하지 않고, 다음 다시 읽기 때 다시 읽는다) */
+  const load = (key: string): Promise<void> =>
+    orca.storage.get(key).then((v) => {
+      if (unloaded.delete(key)) loaders[key](v)
+    })
+  const boot = Promise.allSettled([
+    ...[...unloaded].map(load),
     // 업데이트 소식: 본 버전과 언어 저장값을 함께 읽어 정한다. 언어는 패널 요청이 boot 뒤에 쓰므로 처음 설치와 섞이지 않는다.
     // 못 읽으면 띄우지도 적지도 않는다 (다음 시작 때 다시 정한다)
     Promise.all([orca.storage.get(SEEN_KEY), orca.storage.get(LOCALE)]).then(async ([seen, saved]) => {
@@ -1388,6 +1418,9 @@ export default function activate(orca: OrcaWorkerApi): void {
       do {
         again = false
         if (!prefsRead) await rereadPrefs().catch(() => {})
+        // 시작할 때 못 읽은 기록도 다시 읽어 본다. 목록을 맞추기 전에 읽어, 되살린 표시를 이번 목록에 바로 맞춘다 (settleMarks)
+        if (unloaded.size) await Promise.allSettled([...unloaded].map(load))
+        if (!unloaded.size) turned.clear()
         await syncOnce()
         ready = true
         seenCheck()

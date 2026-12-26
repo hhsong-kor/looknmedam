@@ -4397,3 +4397,119 @@ test('id 없는 채팅: 세션 id 가 실린 이벤트와, 배치에 터미널 �
     CLI.run = NO_CLI
   }
 })
+
+// ── 저장해 둔 기록(확인함·×·멈춤·채팅 pane·최근에 닫은 세션)을 시작할 때 못 읽은 경우 ──────────
+const MARK_KEYS = ['dismissed', 'hidden', 'stopped', 'panes', 'closed']
+/** fail() 인 동안 그 기록들의 읽기만 실패하는 가짜 Orca. w1 의 에이전트 목록은 list() 가 준다 */
+const marksFailHost = (list: () => unknown[], storage: Record<string, unknown>, fail: () => boolean, extra: Record<string, unknown> = {}) => {
+  const h: MockHost = mockHost({
+    results: {
+      'workspace.list': WS,
+      'agents.list': (p: { workspaceId?: string }) => ({ agents: p?.workspaceId === 'w1' ? list() : [] }),
+      'terminal.focus': { focused: true },
+      'agent.listSessions': { sessions: [], truncated: false },
+      'storage.get': (p: { key: string }) => {
+        if (MARK_KEYS.includes(p.key) && fail()) throw hostError('internal', 'disk')
+        return { value: (h.data().storage as Record<string, unknown>)[p.key] ?? null }
+      },
+      ...extra
+    },
+    settings: { notifyWaiting: true, notifyDone: false },
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    storage: { ...KO, prefs: PREFS0, ...storage } as any
+  })
+  return h
+}
+/** 그 기록들 가운데 저장소에 쓴 key (쓴 순서대로) */
+const wroteMarks = (h: MockHost) => paramsOf(h, 'storage.set').map((p) => p.key as string).filter((k) => MARK_KEYS.includes(k))
+const storedMarks = (h: MockHost) => {
+  const s = h.data().storage as Record<string, unknown>
+  return { dismissed: s.dismissed, hidden: s.hidden, stopped: s.stopped, panes: s.panes }
+}
+
+test('저장해 둔 기록: 시작할 때 못 읽었으면 빈 값으로 덮어쓰지 않고, 다시 읽기 때 읽히면 그 표시를 되살린다 (확인함·×·멈춤·채팅 pane)', async () => {
+  let failing = true
+  const saved = { dismissed: { t1: T0 }, hidden: { t2: T0 }, stopped: { t3: T0 }, panes: { 's:sess-c': CHAT_PANE } }
+  const list = [
+    agent('t1', 'done', '확인한 것', T0 - 60_000), agent('t2', 'done', '지운 것', T0 - 60_000), agent('t3', 'done', '멈춘 것', T0 - 60_000),
+    { terminalId: null, title: null, agent: 'claude', state: 'working', stateStartedAt: T0, sessionId: 'sess-c' }
+  ]
+  const h = marksFailHost(() => list, saved, () => failing)
+  const worker = await mountWorker(main, { host: h })
+  let snap = await worker.request('sessions.get')
+  assert.deepEqual([snap.counts.done, snap.counts.idle, snap.counts.stopped], [3, 0, 0]) // 표시를 모르는 동안은 완료로 보인다
+  assert.deepEqual(wroteMarks(h), [])
+  assert.deepEqual(storedMarks(h), saved)
+  // 다시 읽기 때 읽힌다: 표시가 되살아나고, 바뀐 것이 없으니 다시 쓰지도 않는다
+  failing = false
+  snap = await worker.request('sessions.refresh')
+  assert.deepEqual(snap.rows.map((r) => [r.key, r.dismissed, !!r.stopped]), [['t3', false, true], ['s:sess-c', false, false], ['t1', true, false]]) // t2 는 지운 채로
+  assert.deepEqual(wroteMarks(h), [])
+  assert.deepEqual(storedMarks(h), saved)
+  assert.deepEqual(worker.refusals, [])
+  await worker.deactivate()
+})
+
+test('저장해 둔 기록: 못 읽은 동안 한 확인·× 는 저장하지 않고 두었다가, 읽히면 저장해 둔 것과 합쳐 저장한다', async () => {
+  let failing = true
+  const list = [agent('t1', 'done', '전에 확인한 것', T0 - 60_000), agent('t4', 'done', '지금 확인할 것', T0 - 60_000), agent('t5', 'done', '지금 지울 것', T0 - 60_000)]
+  const h = marksFailHost(() => list, { dismissed: { t1: T0 }, hidden: { gone: T0 } }, () => failing)
+  const worker = await mountWorker(main, { host: h })
+  await worker.request('sessions.get')
+  await worker.request('session.dismiss', { key: 't4' })
+  await worker.request('session.hide', { key: 't5' })
+  let snap = await worker.request('sessions.get')
+  assert.deepEqual(snap.rows.map((r) => [r.key, r.dismissed]), [['t1', false], ['t4', true]]) // 이번에 한 표시는 바로 보인다
+  assert.deepEqual(wroteMarks(h), [])
+  failing = false
+  snap = await worker.request('sessions.refresh')
+  assert.deepEqual(snap.rows.map((r) => [r.key, r.dismissed]), [['t1', true], ['t4', true]])
+  const stored = storedMarks(h) as { dismissed: Record<string, number>; hidden: Record<string, number> }
+  assert.deepEqual(Object.keys(stored.dismissed), ['t1', 't4'])
+  assert.equal(stored.dismissed.t1, T0)
+  assert.deepEqual(Object.keys(stored.hidden), ['t5']) // 사라진 세션의 것(gone)은 모두 읽어 낸 뒤에 정리한다
+  assert.deepEqual(worker.refusals, [])
+  await worker.deactivate()
+})
+
+test('저장해 둔 기록: 못 읽은 동안 다시 일하고 새로 끝난 줄에는, 뒤늦게 읽힌 옛 확인·멈춤 표시를 붙이지 않는다', async () => {
+  let failing = true
+  const list = [agent('t1', 'done', '긴 작업', T0 - 60_000)]
+  const h = marksFailHost(() => list, { dismissed: { t1: T0 }, stopped: { t1: T0 } }, () => failing)
+  const worker = await mountWorker(main, { host: h })
+  await worker.request('sessions.get')
+  const again = Date.now()
+  await worker.emit('agent.status.changed', { ...pane(1), state: 'working', receivedAt: again })
+  await worker.emit('agent.status.changed', { ...pane(1), state: 'done', receivedAt: again + 1 })
+  list[0] = agent('t1', 'done', '긴 작업', again + 1)
+  failing = false
+  const snap = await worker.request('sessions.refresh')
+  assert.deepEqual(snap.rows.map((r) => [r.key, r.dismissed, !!r.stopped]), [['t1', false, false]])
+  const stored = storedMarks(h)
+  assert.deepEqual([stored.dismissed, stored.stopped], [{}, {}]) // 옛 표시는 저장소에서도 지운다
+  assert.deepEqual(worker.refusals, [])
+  await worker.deactivate()
+})
+
+test('저장해 둔 기록: 최근에 닫은 세션을 못 읽은 동안 새로 닫은 것만으로 덮어쓰지 않고, 읽히면 합쳐 저장한다', async () => {
+  let failing = true
+  const old = { sessionId: 'old', agent: 'claude', workspaceId: 'w1', workspaceName: 'my-app', title: '앞서 닫은 것', closedAt: Date.now() - 1000 }
+  const state = { agents: [sagent('t1', 'sess-1', '방금 닫을 것')], terms: [{ id: 't1' }] }
+  const h = marksFailHost(() => state.agents, { closed: [old] }, () => failing, {
+    'terminal.list': (p: { workspaceId: string }) => ({ terminals: p.workspaceId === 'w1' ? state.terms : [], truncated: false })
+  })
+  const worker = await mountWorker(main, { host: h })
+  await worker.request('sessions.get')
+  state.agents = []
+  state.terms = []
+  let snap = await worker.request('sessions.refresh')
+  const ids = () => (h.data().storage.closed as { sessionId: string }[]).map((x) => x.sessionId)
+  assert.deepEqual(snap.closed?.map((c) => c.sessionId), ['sess-1']) // 이번에 닫은 것은 칸에 보인다
+  assert.deepEqual(ids(), ['old']) // 저장해 둔 것은 그대로다
+  failing = false
+  snap = await worker.request('sessions.refresh')
+  assert.deepEqual(snap.closed?.map((c) => c.sessionId), ['sess-1', 'old'])
+  assert.deepEqual(ids(), ['sess-1', 'old'])
+  assert.deepEqual(worker.refusals, [])
+  await worker.deactivate()
+})
