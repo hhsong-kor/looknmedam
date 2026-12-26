@@ -1,4 +1,4 @@
-// 목록 묶기: 내 차례 + 워크스페이스별 묶음, 접힘 기억 (순수 함수)
+// 목록 묶기: 내 차례 + 프로젝트별 폴더, 접힘 기억 (순수 함수)
 // @ts-expect-error 플러그인 타입에는 Node 가 없지만 orca plugin test 는 Node 에서 돈다
 import { readFileSync } from 'node:fs'
 import { assert, test } from 'orca/testing'
@@ -51,13 +51,75 @@ test('묶기: workspaceId 가 없는 세션은 이름으로 묶고, id 가 있�
   assert.equal(new Set(groups.map((g) => g.key)).size, 3)
 })
 
+// ── 프로젝트마다 폴더 하나 ──────────────────────────────────────────
+/** 한 프로젝트의 워크스페이스 셋 + 이름만 같은 다른 프로젝트 + 프로젝트가 없는 워크스페이스 (지어낸 이름) */
+const shop = { project: 'shop', projectId: 'P1' }
+const PROJECTS: Row[] = [
+  row('a1', 'review', 'done', shop), row('b1', 'rows', 'working', { ...shop, chat: true, terminalId: null }), row('c1', 'fix', 'done', { ...shop, ...seen }), row('c2', 'fix', 'blocked', shop),
+  row('d1', 'main', 'working', { project: 'shop', projectId: 'P2' }), row('e1', 'bot', 'done', { project: '' })
+]
+
+test('폴더: 프로젝트가 같으면 워크스페이스가 달라도 폴더 하나. 이름만 같은 다른 프로젝트와는 합치지 않고, 프로젝트가 없으면 워크스페이스로 묶는다', () => {
+  const { turn, groups } = groupRows(sortRows(PROJECTS), {})
+  assert.deepEqual(keys(turn), ['c2'])
+  assert.deepEqual(groups.map((g) => [g.key, keys(g.rows)]), [['p:P1', ['a1', 'b1', 'c1']], ['w:bot', ['e1']], ['p:P2', ['d1']]])
+  // 프로젝트 id 를 모르면(옛 Orca) 이름이 같아도 합치지 않는다: 다른 프로젝트일 수 있다
+  const old = groupRows([row('x', 'w1', 'working'), row('y', 'w2', 'working')], {}).groups
+  assert.deepEqual(old.map((g) => g.key), ['w:w1', 'w:w2'])
+})
+
+test('폴더 이름은 하나만: 프로젝트 이름, 프로젝트가 없으면 워크스페이스 이름. 개수와 표정은 합친 것', () => {
+  const [a, bot] = heads(entries(PROJECTS, { folder: MARK }))
+  assert.match(a, /title="shop"/)
+  assert.match(a, /<span class="gn"><b class="gw">shop<\/b><\/span>/)
+  assert.ok(!/›|class="g[pts]"/.test(a), a)
+  assert.deepEqual([...a.matchAll(/title="([^"]* \d+)"/g)].map((x) => x[1]), ['완료 1', '작업 중 1', '확인함 1'])
+  assert.equal(faceIn(a), 'done')
+  assert.match(bot, /title="bot"[^>]*>.*<b class="gw">bot<\/b>/)
+  // 이름을 아직 모르는 줄이 앞에 있어도 아는 줄의 이름
+  assert.match(heads(entries([row('x', 'w', 'done', { projectId: 'P', project: '' }), row('y', 'v', 'working', { projectId: 'P', project: 'app' })]))[0], /<b class="gw">app<\/b>/)
+})
+
+test('폴더 안의 칩: 둘째 줄에 어느 워크스페이스인지, 폴더 이름과 같으면 시간만', () => {
+  const list = entries([...PROJECTS, row('f1', 'shop', 'working', shop)], { folds: { 'p:P1': true, 'w:bot': true } })
+  const sub = (key: string) => /<span class="sub">.*?<\/span><\/span>/.exec(list.find((e) => e.key === `kid:${key}`)!.html)![0]
+  assert.equal(sub('b1'), '<span class="sub"><span class="ws">rows</span><span class="rest">&nbsp;· 채팅 · 1시간 전</span></span>')
+  assert.equal(sub('a1'), '<span class="sub"><span class="ws">review</span><span class="rest">&nbsp;· 1시간 전</span></span>')
+  assert.equal(sub('f1'), '<span class="sub"><span class="rest">1시간 전</span></span>')
+  assert.equal(sub('e1'), '<span class="sub"><span class="rest">1시간 전</span></span>')
+  // 좁으면 이름부터 줄이고 시간은 남긴다
+  assert.match(rule('.sub .ws'), /flex:0 1 auto; overflow:hidden; text-overflow:ellipsis/)
+  assert.match(rule('.sub .rest'), /flex:none/)
+  // 내 차례의 칩은 폴더 밖이라 어디인지 다 적는다
+  assert.match(list.find((e) => e.key === 'chip:c2')!.html, /shop<\/span><span class="sep">›<\/span><span class="ws">fix/)
+})
+
+test('폴더: 보고 있는 워크스페이스가 하나라도 있으면 폴더에 표시하고 펼치되, 눈은 그 세션에만', () => {
+  const rows = PROJECTS.map((r) => (r.workspaceId === 'rows' ? { ...r, here: true } : r))
+  const list = entries(rows)
+  assert.deepEqual(groupRows(rows, {}).groups.map((g) => [g.key, g.here, g.open]), [['p:P1', true, true], ['p:P2', false, false], ['w:bot', false, false]])
+  assert.match(heads(list)[0], /^<button class="gh here".*보고 있는 워크스페이스가 있는 폴더/)
+  assert.deepEqual(list.filter((e) => e.html.includes('class="eye"')).map((e) => e.key), ['kid:b1'])
+  // 보고 있는 것이 내 차례로 빠진 세션뿐이어도
+  assert.equal(groupRows(PROJECTS.map((r) => (r.key === 'c2' ? { ...r, here: true } : r)), {}).groups[0].here, true)
+})
+
+test('폴더: 워크스페이스마다 저장된 옛 접힘 값은 프로젝트 폴더에 영향을 주지 않는다 (모두 펼쳐지지 않는다)', () => {
+  const old = parseFolds({ 'w:review': true, 'w:rows': true, 'w:fix': false, 'w:main': true })
+  assert.deepEqual(groupRows(sortRows(PROJECTS), old).groups.map((g) => g.open), [false, false, false])
+  const now = withFolds(old, ['p:P1'], true)
+  assert.deepEqual(groupRows(sortRows(PROJECTS), parseFolds(now)).groups.map((g) => g.open), [true, false, false])
+  // × 뒤의 초점은 프로젝트 폴더로 돌아간다
+  assert.deepEqual(focusTargets({ hide: 'a1' }, PROJECTS, ['p:P1', 'w:bot'], 'all')?.[2], ['fold', 'p:P1'])
+})
+
 test('묶기: 채팅 세션도 같은 워크스페이스 묶음에 들고, 둘째 줄에 채팅 표시와 시간이 남는다', () => {
   const chat = row('s:1', 'a', 'working', { terminalId: null, chat: true })
   const list = entries([row('a1', 'a', 'working'), chat], { folds: { [groupKey(chat)]: true } })
   assert.equal(heads(list).length, 1)
   const kid = list.find((e) => e.html.includes('data-open="s:1"'))?.html ?? ''
-  assert.match(kid, /<span class="sub"><span class="rest">채팅 · 1시간 전<\/span><\/span>/)
-  assert.ok(!kid.includes('class="ws"') && !kid.includes('class="ph'))
+  assert.match(kid, /<span class="sub"><span class="ws">a<\/span><span class="rest">&nbsp;· 채팅 · 1시간 전<\/span><\/span>/)
+  assert.ok(!kid.includes('class="ph'))
 })
 
 test('접힘: 기본은 접고, 보고 있는 워크스페이스만 펼친다. 보고 있는 곳이 바뀌면 기본도 따라간다', () => {
@@ -492,12 +554,12 @@ test("'한 목록'은 지금 출력과 똑같다 (빈 안내 포함)", () => {
   assert.deepEqual(entries([]).map((e) => e.html), listItems([], countByCategory([]), 'all', NOW, DAM, 'ko'))
 })
 
-test('묶은 화면: 내 차례 칩은 지금 모양 그대로, 내 차례·워크스페이스 칸은 있을 때만', () => {
+test('묶은 화면: 내 차례 칩은 지금 모양 그대로, 내 차례·폴더 칸은 있을 때만', () => {
   const list = entries(MIXED)
   const a1 = MIXED[0]
   assert.ok(list.some((e) => e.html === chipHtml(a1, NOW, DAM, 'ko')))
   assert.match(list[0].html, /내 차례 <b>4<\/b>/)
-  assert.match(list.map((e) => e.html).join(''), /워크스페이스 <b>3<\/b>/)
+  assert.match(list.map((e) => e.html).join(''), /폴더 <b>3<\/b>/)
   assert.ok(!entries([row('x', 'a', 'working')]).some((e) => e.html.includes('내 차례')))
   assert.ok(!entries([row('x', 'a', 'blocked')]).some((e) => e.html.includes('foldAll')))
   // 줄마다 key 가 달라야 바뀐 줄만 갈아 끼울 수 있다
@@ -514,13 +576,13 @@ test('머리 줄: 접힘 상태, 내 차례를 뺀 개수, 상태 이름은 화�
   assert.match(head, /class="t-done" title="완료 2"><i><\/i><span class="sr">, <\/span><span class="gl">완료 <\/span>2<\/span>/)
   assert.ok(!head.includes('t-waiting') && !head.includes('<b>x'))
   assert.match(head, /p&#38;q/)
-  assert.match(head, /지금 보고 있는 워크스페이스/)
+  assert.match(head, /보고 있는 워크스페이스가 있는 폴더/)
 })
 
 test('목록 모양: 저장 값 검사, 설정 화면, 네 언어', () => {
   for (const bad of [null, undefined, 'x', 1, {}]) assert.equal(parseLayout(bad), 'groups')
   assert.equal(parseLayout('flat'), 'flat')
-  assert.match(layoutSectionHtml('flat', 'ko'), /목록 모양.*data-layout="groups" aria-pressed="false">워크스페이스로 묶기<.*data-layout="flat" aria-pressed="true">한 목록</)
+  assert.match(layoutSectionHtml('flat', 'ko'), /목록 모양.*data-layout="groups" aria-pressed="false">폴더로 묶기<.*data-layout="flat" aria-pressed="true">한 목록</)
   const all = settingsHtml(null, DEFAULT_ORDER, 'normal', DEFAULT_VIEW, null, 'ko', 'flat')
   assert.ok(all.indexOf('id="layoutT"') > all.indexOf('id="viewT"') && all.indexOf('id="layoutT"') < all.indexOf('id="orderT"'))
   for (const lang of Object.keys(MESSAGES) as Lang[]) {
@@ -597,17 +659,17 @@ test('폴더 틀은 고정이고 사이의 그림만 바뀐다: 뒷판 → 그�
   assert.equal(a.replace(DAM_FOLDER.done, ''), b.replace(folderPicture(IMG), ''))
   // 크기는 캐릭터 크기 설정(--art)을 따르지 않는다 (목록이 다시 길어지지 않게)
   for (const sel of ['.fo', '.fo .bk', '.fo .fa', '.fo .fr', '.gh']) assert.ok(rule(sel) && !rule(sel).includes('--art'), sel)
-  assert.match(rule('.fo'), /width:38px; height:34px/)
+  assert.match(rule('.fo'), /width:26px; height:23px/)
 })
 
 test('머리 줄: 폴더가 접기 화살표를 대신하고, 접힘·이름·보고 있는 곳·풍선 도움말은 그대로', () => {
   const rows = [row('a1', 'a', 'working', { here: true, workspaceName: 'main', project: 'shop' }), row('a2', 'a', 'done', { workspaceName: 'main', project: 'shop' }), row('b1', 'b', 'done')]
   const [open, shut] = heads(entries(rows))
   assert.ok(!open.includes('gc-caret') && !open.includes('▾'))
-  assert.match(open, /^<button class="gh here" type="button" data-fold="w:a" aria-expanded="true" title="shop › main"><span class="fo" aria-hidden="true">/)
-  assert.match(shut, /^<button class="gh" type="button" data-fold="w:b" aria-expanded="false" title="shop › b"><span class="fo" aria-hidden="true">/)
+  assert.match(open, /^<button class="gh here" type="button" data-fold="w:a" aria-expanded="true" title="shop"><span class="fo" aria-hidden="true">/)
+  assert.match(shut, /^<button class="gh" type="button" data-fold="w:b" aria-expanded="false" title="shop"><span class="fo" aria-hidden="true">/)
   // 이름과 개수는 폴더 오른쪽 한 덩어리 안에 있다 (좁으면 그 안에서만 줄을 바꾼다)
-  assert.match(open, /<\/span><span class="gx"><span class="gn"><span class="gp">shop<\/span><span class="gs">›<\/span><b class="gw">main<\/b><span class="sr"> \(지금 보고 있는 워크스페이스\)<\/span><\/span><span class="gc">/)
+  assert.match(open, /<\/span><span class="gx"><span class="gn"><b class="gw">shop<\/b><span class="sr"> \(보고 있는 워크스페이스가 있는 폴더\)<\/span><\/span><span class="gc">/)
   // 알약은 사용자 순서 (기본: 완료 → 작업)
   assert.deepEqual([...open.matchAll(/class="t-(\w+)" title="([^"]*)"/g)].map((x) => x.slice(1)), [['done', '완료 1'], ['working', '작업 중 1']])
   // 버튼 하나이고, 누르는 곳이 그 안에 또 있지 않다
@@ -624,18 +686,16 @@ test('머리 줄 알약: 네 언어 모두 칩과 같은 상태 글자', () => {
   }
 })
 
-test('이름이 먼저다: 이름이 다 보이는 가장 넉넉한 모양을 고른다 (글자 알약 → 색 점과 숫자 → 이름 아래 줄 → 프로젝트를 빼고 다시 알약 → 점 → 이름만 여러 줄로)', () => {
-  assert.deepEqual([...COUNT_SHAPES], ['pills', 'dots', 'under', 'bare-pills', 'bare-dots', 'bare'])
+test('이름이 먼저다: 이름이 다 보이는 가장 넉넉한 모양을 고른다 (글자 알약 → 색 점과 숫자 → 이름 줄바꿈). 개수는 어느 모양에서도 이름 옆에 있다', () => {
+  assert.deepEqual([...COUNT_SHAPES], ['pills', 'dots', 'wrap'])
+  assert.deepEqual(SHAPE_CLASSES, { pills: [], dots: ['dots'], wrap: ['dots', 'wrap'] })
   // 줄마다 이름이 들어가는 모양들. 어느 모양에서도 한 줄에 안 들어가면 마지막 모양 (이름을 줄바꿈해 끝까지 보인다)
   const from = (shape: CountShape) => COUNT_SHAPES.slice(COUNT_SHAPES.indexOf(shape)) as string[]
-  const heads = [
-    { id: 'short', ok: from('pills') }, { id: 'mid', ok: from('dots') }, { id: 'long', ok: from('under') },
-    { id: 'huge', ok: from('bare-pills') }, { id: 'vast', ok: from('bare-dots') }, { id: 'giant', ok: from('bare') }, { id: 'none', ok: [] as string[] }
-  ]
+  const heads = [{ id: 'short', ok: from('pills') }, { id: 'mid', ok: from('dots') }, { id: 'long', ok: from('wrap') }, { id: 'none', ok: [] as string[] }]
   const shape = new Map<string, string>()
   const log: string[] = []
   fitCounts(heads, (h, s) => { shape.set(h.id, s); log.push(`use ${h.id} ${s}`) }, (h) => { log.push(`fits ${h.id}`); return h.ok.includes(shape.get(h.id) as string) })
-  assert.deepEqual(Object.fromEntries(shape), { short: 'pills', mid: 'dots', long: 'under', huge: 'bare-pills', vast: 'bare-dots', giant: 'bare', none: 'bare' })
+  assert.deepEqual(Object.fromEntries(shape), { short: 'pills', mid: 'dots', long: 'wrap', none: 'wrap' })
   // 단계마다 남은 줄을 다 바꾼 다음에 잰다 (바꾸기와 재기가 섞이면 줄마다 화면 배치를 다시 잡는다). 들어간 줄은 다시 건드리지 않는다
   const step = (s: string, ids: string[]) => [...ids.map((id) => `use ${id} ${s}`), ...ids.map((id) => `fits ${id}`)]
   const ids = heads.map((h) => h.id)
@@ -645,42 +705,8 @@ test('이름이 먼저다: 이름이 다 보이는 가장 넉넉한 모양을 �
   fitCounts([1, 2, 3], () => {}, () => { reads++; return true })
   assert.equal(reads, 3)
   fitCounts([], () => { throw new Error('use') }, () => { throw new Error('fits') })
-})
-
-test('프로젝트를 뺀 뒤 자리가 남으면 개수는 이름 옆에 둔다 (317px 패널의 긴 이름: 0.24.0 은 개수를 아래 줄에 남겼다)', () => {
-  // 모양마다 머리 줄에 붙는 클래스: dots 색 점과 숫자, under 개수를 이름 아래 줄에, bare 프로젝트를 화면에서 뺌
-  assert.deepEqual(SHAPE_CLASSES, {
-    pills: [], dots: ['dots'], under: ['dots', 'under'],
-    'bare-pills': ['bare'], 'bare-dots': ['bare', 'dots'], bare: ['bare', 'dots', 'under']
-  })
-  // 프로젝트를 뺀 모양은 셋이고, 개수를 아래로 내리는 것은 그 가운데 마지막뿐이다 (0.24.0 은 프로젝트를 빼면 늘 아래로 내렸다)
-  const bare = COUNT_SHAPES.filter((s) => SHAPE_CLASSES[s].includes('bare'))
-  assert.deepEqual(bare, ['bare-pills', 'bare-dots', 'bare'])
-  assert.deepEqual(bare.filter((s) => SHAPE_CLASSES[s].includes('under')), ['bare'])
-  // 프로젝트가 보이는 동안의 순서는 0.24.0 그대로다 (짧은 이름·알약 겹침을 고친 순서)
-  assert.deepEqual(COUNT_SHAPES.slice(0, 3), ['pills', 'dots', 'under'])
-  // 실제 화면(Chrome)에서 잰 값 (317px 패널, "storefront-web-app › Checkout page redesign", 완료 1): 폴더 오른쪽 덩어리 237px, 이름 글자 151.63px,
-  // 프로젝트는 다 줄어도 97.84px (앞쪽 1.2em + 끝 10글자 + ›), 개수는 알약 43.56px · 점 15.17px, 이름과 개수 사이 6px
-  const px = { row: 237, name: 151.63, project: 97.84, pills: 43.56, dots: 15.17, gap: 6 }
-  /** 그 모양에서 이름 칸에 남는 너비 (패널 CSS 의 배치 그대로) */
-  const room = (shape: CountShape) => {
-    const cls = SHAPE_CLASSES[shape] as readonly string[]
-    const counts = cls.includes('under') ? 0 : (cls.includes('dots') ? px.dots : px.pills) + px.gap
-    return px.row - counts - (cls.includes('bare') ? 0 : px.project)
-  }
-  const fits = (shape: CountShape) => nameFits(px.name, Math.min(px.name, room(shape)))
-  // 프로젝트를 둔 채로는 아래 줄로 내려도 12px 모자라고, 프로젝트를 빼면 글자 알약을 옆에 두고도 35px 남는다
-  assert.ok(room('under') < px.name - 12 && room('bare-pills') > px.name + 35)
-  let picked: CountShape = 'pills'
-  fitCounts(['row'], (_, shape) => { picked = shape }, () => fits(picked))
-  assert.equal(picked, 'bare-pills')
-  assert.ok(!SHAPE_CLASSES[picked as CountShape].includes('under')) // 개수가 이름 옆에 있다
-  // 0.24.0 의 순서(프로젝트를 빼면 곧바로 이름만)였다면 자리가 85px 남는데도 개수가 아래 줄로 갔다
-  const old: CountShape[] = ['pills', 'dots', 'under', 'bare']
-  assert.equal(old.find(fits), 'bare')
-  assert.ok(px.row - px.name > 85)
   // 패널은 그 클래스를 그대로 붙인다
-  assert.match(PANEL, /for \(const name of \['dots', 'under', 'bare'\] as const\) head\.classList\.toggle\(name, SHAPE_CLASSES\[shape\]\.includes\(name\)\)/)
+  assert.match(PANEL, /for \(const name of \['dots', 'wrap'\] as const\) head\.classList\.toggle\(name, SHAPE_CLASSES\[shape\]\.includes\(name\)\)/)
 })
 
 test('이름이 다 보이는지는 소수점까지 잰다: 0.02px 만 좁아도 … 이 붙는다', () => {
@@ -697,31 +723,23 @@ test('이름이 다 보이는지는 소수점까지 잰다: 0.02px 만 좁아도
   assert.equal(nameFits(46.266, 46.25, 60, 210), false) // 줄 안에 있어도 글자가 칸보다 넓으면 잘린 것
   // 패널은 글자·칸·이름 줄을 실제로 재어 넘긴다
   assert.match(PANEL, /nameFits\(glyphs\.width, box\.width, glyphs\.right, line\.right\)/)
-  // 프로젝트 앞쪽이 먼저 줄어들고, 그동안 워크스페이스 이름은 조금도 줄지 않는다 (0.23 은 1000 배라 0.02px 쯤 줄어 … 이 붙었다)
-  assert.match(rule('.gp'), /flex:0 10000000 auto/)
   assert.match(rule('.gw'), /flex:0 1 auto/)
 })
 
-test('머리 줄 개수 모양의 CSS: 점으로 줄여도 상태 글자는 화면 낭독기에 남고, 아래 줄로 내려도 줄 높이는 그대로', () => {
+test('머리 줄 개수 모양의 CSS: 점으로 줄여도 상태 글자는 화면 낭독기에 남고, 개수는 이름 옆에 남는다', () => {
   // 점으로 줄일 때: 색 점이 보이고, 상태 글자는 display:none 이 아니라 자리만 없앤다
   assert.ok(rule('.gh.dots .gl') && !rule('.gh.dots .gl').includes('display:none'))
   assert.match(rule('.gh.dots .gl'), /position:absolute/)
   assert.match(rule('.gh.dots .gc i'), /display:block/)
   assert.match(rule('.gc i'), /display:none/)
-  // 이름 아래 줄로: 폴더 오른쪽 덩어리 안에서만 줄을 바꾼다 (머리 줄 자체는 줄을 바꾸지 않는다)
-  assert.ok(!rule('.gh').includes('flex-wrap') && !rule('.gx').includes('flex-wrap'))
-  assert.match(rule('.gh.under .gx'), /flex-wrap:wrap/)
-  assert.match(rule('.gh.under .gn'), /flex-basis:100%/)
-  // 프로젝트 빼기: 화면에서만 뺀다 (화면 낭독기·풍선 도움말에는 남는다)
-  for (const part of ['.gp', '.gt', '.gs']) {
-    assert.match(rule(`.gh.bare ${part}`), /position:absolute/, part)
-    assert.ok(!rule(`.gh.bare ${part}`).includes('display:none'), part)
-  }
-  // 이름을 … 로 자르지 않고 줄을 바꾸는 것은 마지막 모양(프로젝트도 빼고 개수도 아래로 내린 것)뿐이다.
-  // 프로젝트만 뺀 모양에서 줄을 바꾸면 이름이 늘 들어간 것으로 재져서, 개수 옆에서 이름이 두 줄이 된다
-  assert.match(rule('.gh.bare.under .gw'), /white-space:normal/)
-  assert.match(rule('.gh.bare.under .gw'), /overflow-wrap:anywhere/)
-  assert.equal(rule('.gh.bare .gw'), '')
+  // 개수를 아래 줄로 내리는 모양은 없다: 어디에서도 줄을 바꾸지 않는다 (이름만 자기 칸 안에서 줄을 바꾼다)
+  for (const sel of ['.gh', '.gx', '.gh.wrap', '.gh.wrap .gx']) assert.ok(!rule(sel).includes('flex-wrap'), sel)
+  assert.ok(!/\.gh\.(under|bare)|\.g[pts]\b/.test(STYLE))
+  assert.match(rule('.gc'), /flex:none/)
+  assert.match(rule('.gh.wrap .gw'), /white-space:normal/)
+  assert.match(rule('.gh.wrap .gw'), /overflow-wrap:anywhere/)
+  // 앞 모양에서 줄을 바꾸면 이름이 늘 들어간 것으로 재진다
+  assert.equal(rule('.gh.dots .gw'), '')
 })
 
 test('접힌 묶음 줄 사이에는 가는 선을 긋는다: 줄마다 테두리가 없어도 항목이 나뉘어 보인다', () => {
@@ -741,7 +759,13 @@ test('접힌 묶음 줄 사이에는 가는 선을 긋는다: 줄마다 테두�
   // 폴더는 건너뛰고 이름이 시작하는 곳부터 알약의 오른쪽 끝까지: 왼쪽 여백 + 폴더 너비 + 폴더와 이름 사이
   const [, , right, , left] = /padding:(\d+)px (\d+)px (\d+)px (\d+)px/.exec(rule('.gh'))!.map(Number) // 위 오른쪽 아래 왼쪽
   assert.equal(px(line, 'left'), left + px(rule('.fo'), 'width') + px(rule('.gh'), 'gap'))
-  assert.equal(px(line, 'left'), 52)
+  assert.equal(px(line, 'left'), 38)
+  // 들여 쓴 칩의 세로선(1.5px)은 폴더의 가운데에서 내려온다
+  const kid = Number(/margin:-6px 0 0 (\d+)px/.exec(rule('.kid'))?.[1])
+  assert.ok(Math.abs(kid + 0.75 - (left + px(rule('.fo'), 'width') / 2)) <= 0.5, String(kid))
+  // 누르는 높이는 24px 이상 (폴더 + 위아래 여백)
+  const [top, , bottom] = /padding:(\d+)px (\d+)px (\d+)px/.exec(rule('.gh'))!.slice(1).map(Number)
+  assert.ok(px(rule('.fo'), 'height') + top + bottom >= 24)
   assert.equal(px(line, 'right'), right)
   // 줄 사이 틈의 가운데에 놓는다. 접힌 줄끼리는 3px (#list 의 gap 6px 에서 3px 를 뺀다), 펼친 묶음의 칩 다음은 6px
   const gap = px(rule('#list'), 'gap') + px(rule('.gh + .gh'), 'margin-top')
@@ -752,15 +776,15 @@ test('접힌 묶음 줄 사이에는 가는 선을 긋는다: 줄마다 테두�
 
 test('직접 넣은 그림은 앞판 위로 보이는 높이 안에 통째로 들어간다 (가로로 긴 그림이 앞판 뒤로 사라지지 않게)', () => {
   const px = (decls: string, prop: string) => Number(new RegExp(`(?:^|[;\\s])${prop}:(\\d+(?:\\.\\d+)?)px`).exec(decls)?.[1])
-  // 앞판은 폴더 위에서 20px 아래부터 덮는다. 직접 넣은 그림의 자리는 그 위까지만이고, 그 안에서 자르지 않고 아래에 맞춘다.
+  // 앞판은 폴더 위에서 14px 아래부터 덮는다. 직접 넣은 그림의 자리는 그 위까지만이고, 그 안에서 자르지 않고 아래에 맞춘다.
   // 앞판보다 1px 위에서 끝난다: 1px 보다 얇은 그림이 화면 픽셀에 맞춰 한 줄 아래에 그려져도 앞판의 윗선에 닿지 않는다
   const frontTop = px(rule('.fo .fr'), 'top')
-  assert.equal(frontTop, 20)
+  assert.equal(frontTop, 14)
   assert.equal(px(rule('.fo .fa.own'), 'height'), frontTop - 1)
   assert.match(rule('.fa.own img'), /object-fit:contain/)
   assert.match(rule('.fa.own img'), /object-position:50% 100%/)
-  // 담이 얼굴은 지금처럼 앞판 뒤에 턱이 꽂힌다 (자리 24px)
-  assert.equal(px(rule('.fo .fa'), 'height'), 24)
+  // 담이 얼굴은 지금처럼 앞판 뒤에 턱이 꽂힌다 (자리 16px)
+  assert.equal(px(rule('.fo .fa'), 'height'), 16)
 })
 
 test('폴더 움직임: 펼치면 앞판이 열리고 그림이 올라오며, 움직임 줄이기에서는 모양만 바뀐다', () => {

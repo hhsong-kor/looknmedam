@@ -27,6 +27,8 @@ type Messages = {
   viewing: string
   /** 보고 있는 워크스페이스인데 다른 터미널 탭 뒤에 있는 세션 */
   viewingOther: string
+  /** 폴더 머리 줄 (화면 낭독기용): 이 폴더에 보고 있는 워크스페이스가 있다 */
+  viewingInside: string
   openTerminal: string
   openWorkspace: string
   markSeen: string
@@ -83,7 +85,7 @@ type Messages = {
   choose: string
   clear: string
   resetDam: string
-  /** 설정 화면 '내 캐릭터'의 폴더 속 그림 칸: 워크스페이스 묶음의 폴더에 넣는 그림 */
+  /** 설정 화면 '내 캐릭터'의 폴더 속 그림 칸: 목록의 폴더에 넣는 그림 */
   folderPic: string
   folderPicHint: string
   /** 설정 화면 머리줄의 ← 버튼: 목록 화면으로 돌아가기 */
@@ -133,7 +135,7 @@ type Messages = {
   reopenFailed: string
   /** 묶은 목록의 맨 위 칸: 승인·멈춤 세션 */
   myTurn: string
-  /** 묶은 목록의 워크스페이스 칸 제목 */
+  /** 묶은 목록의 폴더 칸 제목 */
   groupsTitle: string
   foldAll: string
   unfoldAll: string
@@ -159,6 +161,7 @@ export const MESSAGES: Record<Lang, Messages> = {
     currentWorkspace: 'Current workspace',
     viewing: "The workspace you're viewing",
     viewingOther: "Another tab in the workspace you're viewing",
+    viewingInside: "has the workspace you're viewing",
     openTerminal: 'Click to go to this terminal',
     openWorkspace: 'Click to open this workspace',
     markSeen: 'Mark as seen',
@@ -204,7 +207,7 @@ export const MESSAGES: Record<Lang, Messages> = {
     clear: 'Remove',
     resetDam: 'Back to Dam',
     folderPic: 'Picture in the folders',
-    folderPicHint: 'Every workspace folder shows this picture, whatever its state. Remove it and the folders go back to your character, or Dam. The whole picture is used, not cropped.',
+    folderPicHint: 'Every folder shows this picture, whatever its state. Remove it and the folders go back to your character, or Dam. The whole picture is used, not cropped.',
     back: 'Back to the list',
     charError: 'Could not read that picture. Use PNG, JPG, GIF, WebP or SVG.',
     gifShrinking: (s) => `Making this ${s} GIF smaller…`,
@@ -240,12 +243,12 @@ export const MESSAGES: Record<Lang, Messages> = {
     reopening: 'Opening…',
     reopenFailed: "Couldn't reopen it",
     myTurn: 'Your turn',
-    groupsTitle: 'Workspaces',
+    groupsTitle: 'Folders',
     foldAll: 'Collapse all',
     unfoldAll: 'Expand all',
     layoutTitle: 'List layout',
-    layoutHint: 'By workspace keeps approval and stopped sessions on top and folds the rest under their workspaces.',
-    layout: { groups: 'By workspace', flat: 'One list' }
+    layoutHint: 'By folder keeps approval and stopped sessions on top and folds the rest into one folder per project (per workspace if it has no project).',
+    layout: { groups: 'By folder', flat: 'One list' }
   },
   ko: {
     tab: { all: '전체', waiting: '승인', stopped: '멈춤', done: '완료', working: '작업', idle: '확인함' },
@@ -260,6 +263,7 @@ export const MESSAGES: Record<Lang, Messages> = {
     currentWorkspace: '현재 워크스페이스',
     viewing: '지금 보고 있는 워크스페이스',
     viewingOther: '보고 있는 워크스페이스의 다른 탭',
+    viewingInside: '보고 있는 워크스페이스가 있는 폴더',
     openTerminal: '누르면 이 터미널로 이동',
     openWorkspace: '누르면 이 워크스페이스를 엶',
     markSeen: '읽음 처리 (확인함으로 옮기기)',
@@ -306,7 +310,7 @@ export const MESSAGES: Record<Lang, Messages> = {
     clear: '빼기',
     resetDam: '담이로 되돌리기',
     folderPic: '폴더 속 그림',
-    folderPicHint: '넣으면 모든 워크스페이스 폴더가 상태와 상관없이 이 그림을 써요. 빼면 내 캐릭터(없으면 담이)로 돌아가요. 그림은 자르지 않고 통째로 넣어요.',
+    folderPicHint: '넣으면 모든 폴더가 상태와 상관없이 이 그림을 써요. 빼면 내 캐릭터(없으면 담이)로 돌아가요. 그림은 자르지 않고 통째로 넣어요.',
     back: '목록으로',
     charError: '그림을 읽지 못했어요. PNG·JPG·GIF·WebP·SVG 를 써 주세요.',
     gifShrinking: (s) => `GIF(${s})를 줄이는 중이에요…`,
@@ -342,12 +346,12 @@ export const MESSAGES: Record<Lang, Messages> = {
     reopening: '여는 중…',
     reopenFailed: '열지 못했습니다',
     myTurn: '내 차례',
-    groupsTitle: '워크스페이스',
+    groupsTitle: '폴더',
     foldAll: '모두 접기',
     unfoldAll: '모두 펼치기',
     layoutTitle: '목록 모양',
-    layoutHint: '워크스페이스로 묶으면 승인·멈춤은 맨 위에 펼쳐 두고 나머지는 워크스페이스마다 접어 둬요.',
-    layout: { groups: '워크스페이스로 묶기', flat: '한 목록' }
+    layoutHint: '폴더로 묶으면 승인·멈춤은 맨 위에 펼쳐 두고 나머지는 프로젝트마다 폴더 하나에 접어 둬요. 프로젝트가 없으면 워크스페이스마다 묶어요.',
+    layout: { groups: '폴더로 묶기', flat: '한 목록' }
   },
   zh: {
     tab: { all: '全部', waiting: '待批准', stopped: '已停止', done: '已完成', working: '进行中', idle: '已查看' },
@@ -362,6 +366,7 @@ export const MESSAGES: Record<Lang, Messages> = {
     currentWorkspace: '当前工作区',
     viewing: '正在查看的工作区',
     viewingOther: '正在查看的工作区中的其他标签页',
+    viewingInside: '包含正在查看的工作区',
     openTerminal: '点击跳转到此终端',
     openWorkspace: '点击打开此工作区',
     markSeen: '标记为已查看',
@@ -407,7 +412,7 @@ export const MESSAGES: Record<Lang, Messages> = {
     clear: '移除',
     resetDam: '恢复为 Dam',
     folderPic: '文件夹里的图片',
-    folderPicHint: '放入后，所有工作区文件夹都会显示这张图片，不随状态变化。移除后会恢复为你的角色（没有则为 Dam）。图片不会被裁剪，会完整显示。',
+    folderPicHint: '放入后，所有文件夹都会显示这张图片，不随状态变化。移除后会恢复为你的角色（没有则为 Dam）。图片不会被裁剪，会完整显示。',
     back: '返回列表',
     charError: '无法读取这张图片。请使用 PNG、JPG、GIF、WebP 或 SVG。',
     gifShrinking: (s) => `正在缩小这个 GIF（${s}）…`,
@@ -443,12 +448,12 @@ export const MESSAGES: Record<Lang, Messages> = {
     reopening: '正在打开…',
     reopenFailed: '无法重新打开',
     myTurn: '待你处理',
-    groupsTitle: '工作区',
+    groupsTitle: '文件夹',
     foldAll: '全部折叠',
     unfoldAll: '全部展开',
     layoutTitle: '列表样式',
-    layoutHint: '按工作区分组时，待批准和已停止的会话始终显示在最上方，其余会话折叠在各自的工作区下。',
-    layout: { groups: '按工作区分组', flat: '单一列表' }
+    layoutHint: '按文件夹分组时，待批准和已停止的会话始终显示在最上方，其余会话按项目折叠，每个项目一个文件夹（没有项目时按工作区）。',
+    layout: { groups: '按文件夹分组', flat: '单一列表' }
   },
   ja: {
     tab: { all: 'すべて', waiting: '承認', stopped: '停止', done: '完了', working: '作業中', idle: '確認済み' },
@@ -463,6 +468,7 @@ export const MESSAGES: Record<Lang, Messages> = {
     currentWorkspace: '現在のワークスペース',
     viewing: 'いま表示しているワークスペース',
     viewingOther: '表示中のワークスペースの別のタブ',
+    viewingInside: '表示中のワークスペースがあるフォルダー',
     openTerminal: 'クリックでこのターミナルへ移動',
     openWorkspace: 'クリックでこのワークスペースを開く',
     markSeen: '確認済みにする',
@@ -508,7 +514,7 @@ export const MESSAGES: Record<Lang, Messages> = {
     clear: '外す',
     resetDam: 'Dam に戻す',
     folderPic: 'フォルダーの中の画像',
-    folderPicHint: '入れると、すべてのワークスペースのフォルダーが状態に関係なくこの画像を表示します。外すとマイキャラクター（なければ Dam）に戻ります。画像は切り抜かず、全体を表示します。',
+    folderPicHint: '入れると、すべてのフォルダーが状態に関係なくこの画像を表示します。外すとマイキャラクター（なければ Dam）に戻ります。画像は切り抜かず、全体を表示します。',
     back: '一覧に戻る',
     charError: '画像を読み込めません。PNG・JPG・GIF・WebP・SVG を使ってください。',
     gifShrinking: (s) => `GIF（${s}）を小さくしています…`,
@@ -544,12 +550,12 @@ export const MESSAGES: Record<Lang, Messages> = {
     reopening: '開いています…',
     reopenFailed: '開けませんでした',
     myTurn: 'あなたの番',
-    groupsTitle: 'ワークスペース',
+    groupsTitle: 'フォルダー',
     foldAll: 'すべて折りたたむ',
     unfoldAll: 'すべて展開',
     layoutTitle: 'リストの表示',
-    layoutHint: 'ワークスペースでまとめると、承認と停止は常に一番上に表示し、残りはワークスペースごとに折りたたみます。',
-    layout: { groups: 'ワークスペースでまとめる', flat: '1 つのリスト' }
+    layoutHint: 'フォルダーでまとめると、承認と停止は常に一番上に表示し、残りはプロジェクトごとに 1 つのフォルダーに折りたたみます（プロジェクトがなければワークスペースごと）。',
+    layout: { groups: 'フォルダーでまとめる', flat: '1 つのリスト' }
   }
 }
 

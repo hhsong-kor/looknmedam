@@ -35,20 +35,20 @@ export function splitProject(name: string): [head: string, tail: string] {
 }
 
 /** 칩 둘째 줄: 프로젝트 › 워크스페이스 · 채팅 · 시간. 좁으면 프로젝트(가운데)부터, 다음 워크스페이스(끝)를 줄인다.
- *  place 가 false 면 장소를 뺀다 (워크스페이스 묶음 안의 칩: 장소는 묶음 머리 줄에 있다) */
-export function subHtml(row: Row, now: number, lang: Lang, place = true): string {
+ *  inFolder: 폴더 안의 칩이면 그 폴더의 이름. 프로젝트는 머리 줄에 있으니 워크스페이스 이름만 쓰고, 그것도 폴더 이름과 같으면 뺀다 */
+export function subHtml(row: Row, now: number, lang: Lang, inFolder?: string): string {
   const m = t(lang)
   const workspace = row.workspaceName || m.currentWorkspace
   const project = row.project?.trim() ?? ''
   const [head, tail] = splitProject(project)
-  const pj = project && project !== workspace
+  const pj = inFolder === undefined && project && project !== workspace
     ? `<span class="ph${tail ? '' : ' short'}">${esc(head)}</span>${tail ? `<span class="pt">${esc(tail)}</span>` : ''}<span class="sep">›</span>`
     : ''
   // 보고 있는 곳: 눈 아이콘은 aria-hidden 이라 화면 낭독기에는 워크스페이스 이름 뒤에 글자로 알린다 (화면에는 안 보임).
   // 다른 터미널 탭 뒤에 있는 세션(behind)은 '다른 탭'으로 알린다
   const viewing = row.here ? `<span class="sr"> (${esc(row.behind ? m.viewingOther : m.viewing)})</span>` : ''
   const rest = `${row.chat ? `${esc(m.chat)} · ` : ''}${ago(row.since, now, lang)}`
-  if (!place) return `<span class="sub"><span class="rest">${rest}</span>${viewing}</span>`
+  if (inFolder === workspace) return `<span class="sub"><span class="rest">${rest}</span>${viewing}</span>`
   return `<span class="sub">${pj}<span class="ws">${esc(workspace)}</span>${viewing}<span class="rest">&nbsp;· ${rest}</span></span>`
 }
 
@@ -59,7 +59,7 @@ export const EYE = '<svg viewBox="0 0 16 16" width="13" height="13" aria-hidden=
 /** 칩의 캐릭터 자리. 내 그림(<img>)이면 상태 표시(badge)를 단다. 설정 화면의 크기 미리보기도 쓴다 (#13) */
 export const artHtml = (picture: string): string => `<span class="art${picture.startsWith('<img') ? ' badge' : ''}">${picture}</span>`
 
-export function chipHtml(row: Row, now: number, art: Art, lang: Lang, showPlace = true): string {
+export function chipHtml(row: Row, now: number, art: Art, lang: Lang, inFolder?: string): string {
   const m = t(lang)
   const cat = categoryOf(row)
   const key = esc(row.key)
@@ -87,7 +87,7 @@ export function chipHtml(row: Row, now: number, art: Art, lang: Lang, showPlace 
     `<div class="chip st-${look}${row.here ? ' here' : ''}${behind ? ' behind' : ''}" data-open="${key}" role="button" tabindex="0" title="${tip}">` +
     artHtml(picture) +
     `<span class="body"><span class="line">${row.here && !behind ? `<span class="eye" aria-hidden="true">${EYE}</span>` : ''}<span class="name">${esc(cut(title, 40))}</span></span>` +
-    subHtml(row, now, lang, showPlace) +
+    subHtml(row, now, lang, inFolder) +
     preview +
     `</span>` +
     // 상태 글자와 ✓·× 를 한 묶음으로: 같은 높이에 나란히 (승인 대기처럼 미리보기가 있으면 첫 줄에 맞춤)
@@ -96,7 +96,7 @@ export function chipHtml(row: Row, now: number, art: Art, lang: Lang, showPlace 
   )
 }
 
-/** 목록의 맨 바깥 요소 하나하나 (칩마다 하나, 없으면 빈 안내 하나). 묶지 않은 목록이고, 워크스페이스로 묶는 일은 groups.ts 가 한다 */
+/** 목록의 맨 바깥 요소 하나하나 (칩마다 하나, 없으면 빈 안내 하나). 묶지 않은 목록이고, 폴더로 묶는 일은 groups.ts 가 한다 */
 export function listItems(rows: readonly Row[], counts: Counts, filter: Category, now: number, art: Art, lang: Lang): string[] {
   const m = t(lang)
   const shown = rows.filter((r) => matches(r, filter))

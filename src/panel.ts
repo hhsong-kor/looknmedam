@@ -206,60 +206,56 @@ html.dark #set .vsw { background:var(--sw-d); box-shadow:inset 0 0 0 1px rgba(25
 .rm:hover { background:var(--ok-bg); color:var(--chip-fg); }
 @media (hover: none) { .rm { opacity:1; } }
 .empty { padding:18px 8px; text-align:center; color:var(--orca-muted-foreground, #868e96); line-height:1.6; }
-/* 워크스페이스로 묶은 목록 (src/groups.ts): 칸 제목, 묶음 머리 줄(버튼), 들여 쓴 칩. 줄은 모두 #list 의 바로 아래 자식이다 */
+/* 폴더로 묶은 목록 (src/groups.ts): 칸 제목, 묶음 머리 줄(버튼), 들여 쓴 칩. 줄은 모두 #list 의 바로 아래 자식이다 */
 .sec { display:flex; align-items:center; gap:6px; padding:4px 4px 0; font-size:11px; color:var(--muted); }
 #foldAll { all:unset; margin-left:auto; padding:2px 6px; border-radius:6px; cursor:pointer; white-space:nowrap; } #foldAll:hover { background:var(--tab-hover); }
-/* 묶음 머리 줄: 폴더 그림 + 이름 + 상태 알약. 높이는 폴더(34px)가 정하고 캐릭터 크기 설정을 따르지 않는다 (목록이 다시 길어지지 않게).
+/* 묶음 머리 줄: 폴더 그림 + 이름 + 상태 알약. 높이는 폴더(23px)와 위아래 여백이 정하고(27px) 캐릭터 크기 설정을 따르지 않는다 (목록이 다시 길어지지 않게).
    접힌 묶음이 이어지면 줄 사이를 3px 로 좁힌다 (#list 의 gap 6px 에서 3px 를 뺀다) */
-.gh { all:unset; position:relative; box-sizing:border-box; width:100%; display:flex; align-items:center; gap:9px; padding:3px 8px 3px 5px; border-radius:10px; cursor:pointer; }
+.gh { all:unset; position:relative; box-sizing:border-box; width:100%; display:flex; align-items:center; gap:7px; padding:2px 8px 2px 5px; border-radius:8px; cursor:pointer; }
 .gh + .gh { margin-top:-3px; }
-/* 묶음 줄 사이의 가는 선: 줄에 테두리가 없어 이름들만 떠 보이지 않게, 줄과 줄 사이 틈의 가운데에 긋는다. 폴더는 건너뛰고 이름이 시작하는 곳(5 + 38 + 9px)부터
+/* 묶음 줄 사이의 가는 선: 줄에 테두리가 없어 이름들만 떠 보이지 않게, 줄과 줄 사이 틈의 가운데에 긋는다. 폴더는 건너뛰고 이름이 시작하는 곳(5 + 26 + 7px)부터
    알약의 오른쪽 끝까지. 앞에 다른 묶음 줄이나 펼친 묶음의 칩이 있을 때만 긋고(칸 제목 바로 아래의 첫 줄 위에는 없다), 줄 높이와 줄 사이는 그대로다 */
-.gh + .gh::before, .kid + .gh::before { content:''; position:absolute; left:52px; right:8px; top:-2px; height:1px; background:var(--chip-border); pointer-events:none; }
+.gh + .gh::before, .kid + .gh::before { content:''; position:absolute; left:38px; right:8px; top:-2px; height:1px; background:var(--chip-border); pointer-events:none; }
 .kid + .gh::before { top:-3px; }
 .gh:hover { background:var(--tab-hover); } .gh:focus-visible, #foldAll:focus-visible { outline:2px solid var(--orca-ring, #4263EB); outline-offset:-1px; }
 /* 폴더 (src/groups.ts 의 folderHtml): 뒷판(.bk) 위에 그림(.fa), 그 위에 앞판(.fr). 접기 화살표를 대신한다:
    펼치면 앞판이 앞으로 열리고 그림이 조금 올라온다. 틀은 늘 같고 사이의 그림만 바뀐다 */
-.fo { flex:none; position:relative; width:38px; height:34px; }
+.fo { flex:none; position:relative; width:26px; height:23px; }
 .fo > * { position:absolute; }
-.fo .bk { left:1px; top:8px; width:36px; height:25px; }
-.fo .fa { left:7px; top:0; width:24px; height:24px; transition:transform .16s; }
-.fo .fr { left:1px; top:20px; width:36px; height:13px; transform-origin:50% 100%; transition:transform .16s; }
+.fo .bk { left:1px; top:6px; width:24px; height:17px; }
+.fo .fa { left:5px; top:0; width:16px; height:16px; transition:transform .16s; }
+.fo .fr { left:1px; top:14px; width:24px; height:9px; transform-origin:50% 100%; transition:transform .16s; }
 .fa svg, .fa img { display:block; width:100%; height:100%; }
-/* 직접 넣은 그림은 자르지 않는다: 얼굴이 어디 있는지 모르니 그림 전체를 줄여서 넣는다. 자리는 앞판(.fr, 위에서 20px 부터)에 가리지 않는
+/* 직접 넣은 그림은 자르지 않는다: 얼굴이 어디 있는지 모르니 그림 전체를 줄여서 넣는다. 자리는 앞판(.fr, 위에서 14px 부터)에 가리지 않는
    높이까지만이고 그 아래에 맞춘다: 가로로 긴 그림도 앞판 뒤로 사라지지 않고 앞판 바로 위에 통째로 보인다 (설정 화면의 미리보기도 같다).
    앞판보다 1px 위에서 끝난다: 1px 보다 얇게 줄어든 그림은 화면 픽셀에 맞추느라 한 줄 아래에 그려질 수 있는데, 거기가 앞판의 윗선이면 안 된다 */
-.fo .fa.own { height:19px; }
+.fo .fa.own { height:13px; }
 .fa.own img { object-fit:contain; object-position:50% 100%; }
-.gh:hover .fa { transform:translateY(-2px); }
-.gh[aria-expanded="true"] .fa { transform:translateY(-3px); }
+.gh:hover .fa { transform:translateY(-1px); }
+.gh[aria-expanded="true"] .fa { transform:translateY(-2px); }
 .gh[aria-expanded="true"] .fr { transform:scaleY(.72) skewX(-8deg); }
 /* 폴더 오른쪽: 이름과 상태 개수 */
 .gx { flex:1; min-width:0; display:flex; align-items:center; gap:0 6px; }
-/* 줄이는 순서는 칩 둘째 줄과 같다: 프로젝트 앞쪽 → 워크스페이스. 프로젝트 끝 글자(.gt)는 남긴다.
-   프로젝트 앞쪽은 워크스페이스 이름보다 천만 배 먼저 줄어든다: 0.23 의 1000 배로는 워크스페이스 이름도 0.02px 쯤 줄어, 자리가 남는데도 … 이 붙었다 */
-.gn { flex:1; min-width:0; display:flex; font-size:12.5px; white-space:nowrap; } .gp, .gt, .gs { color:var(--muted); }
-.gp { flex:0 10000000 auto; min-width:1.2em; overflow:hidden; text-overflow:ellipsis; } .gt { flex:none; } .gs { flex:none; margin:0 4px; }
+.gn { flex:1; min-width:0; display:flex; font-size:12.5px; white-space:nowrap; }
 .gw { flex:0 1 auto; min-width:2em; overflow:hidden; text-overflow:ellipsis; } .gh.here .gw { color:var(--view-fg); }
 /* 상태 알약: 상태 글자와 개수 ("작업 중 2"), 사용자 순서. 색 점(<i>)은 알약일 때 숨긴다 */
 .gc { flex:none; margin-left:auto; display:flex; gap:4px; font-size:11px; color:var(--muted); }
 .gc > span { display:inline-flex; align-items:center; gap:3px; padding:1px 8px; border-radius:9px; font-weight:600; white-space:nowrap; color:var(--pf, var(--muted)); background:color-mix(in srgb, var(--pc, var(--idle)) 16%, transparent); }
 .gc i { display:none; width:7px; height:7px; border-radius:50%; }
 .gc .t-waiting { --pc:var(--wait); --pf:var(--wait-fg); } .gc .t-stopped { --pc:var(--stop); --pf:var(--stop-fg); } .gc .t-done { --pc:var(--done); --pf:var(--done-fg); } .gc .t-working { --pc:var(--work-fg); --pf:var(--work-fg); }
-/* 이름이 먼저다: 알약을 둔 채로는 워크스페이스 이름이 잘리는 줄을 패널이 재어 (fitHeads) 0.23 처럼 색 점과 숫자로 줄이고(.dots),
-   그래도 잘리면 개수를 이름 아래 줄로 내린다(.under: 두 줄이 폴더 높이 안이라 줄 높이는 그대로).
-   그래도 잘리면 프로젝트를 빼고(.bare) 개수를 다시 이름 옆에 둔다: 글자 알약, 그다음 색 점과 숫자 (프로젝트가 빠진 자리에 개수가 들어간다).
-   그래도 잘리면 이름만 남긴다(.bare.under): 개수를 아래 줄로 내리고, 그래도 길면 이름을 줄바꿈한다 (아주 좁은 패널의 아주 긴 이름만 줄이 높아진다).
-   상태 글자와 프로젝트는 화면에서만 뺀다 (화면 낭독기에는 남고, 프로젝트는 풍선 도움말에도 있다) */
-.gh.dots .gc { gap:7px; }
-.gh.dots .gc > span { padding:0; border-radius:0; background:none; font-weight:400; color:inherit; }
+/* 이름이 먼저다: 알약을 둔 채로는 이름이 잘리는 줄을 패널이 재어 (fitHeads) 색 점과 숫자로 줄이고(.dots),
+   그래도 잘리면 이름을 자기 칸 안에서 줄바꿈한다(.wrap: 그 줄만 높아진다). 개수는 늘 이름 옆에 있다.
+   상태 글자는 화면에서만 뺀다 (화면 낭독기에는 남는다) */
+/* 점으로 줄인 줄은 사이도 좁힌다: 240px 패널에서 열다섯 글자 이름(looknmedam-orca)이 개수 셋 옆에 한 줄로 들어간다 */
+.gh.dots .gx { column-gap:4px; } .gh.dots .gc { gap:5px; }
+.gh.dots .gc > span { gap:2px; padding:0; border-radius:0; background:none; font-weight:400; color:inherit; }
 .gh.dots .gc i { display:block; }
 .gh.dots .gl { position:absolute; width:1px; height:1px; margin:-1px; overflow:hidden; clip:rect(0 0 0 0); clip-path:inset(50%); white-space:nowrap; }
-.gh.under .gx { flex-wrap:wrap; } .gh.under .gn { flex-basis:100%; }
-.gh.bare .gp, .gh.bare .gt, .gh.bare .gs { position:absolute; width:1px; min-width:0; height:1px; margin:-1px; overflow:hidden; clip:rect(0 0 0 0); clip-path:inset(50%); }
-.gh.bare.under .gw { white-space:normal; overflow-wrap:anywhere; }
+.gh.wrap .gw { white-space:normal; overflow-wrap:anywhere; }
 /* 들여 쓴 칩: 왼쪽 선은 폴더 가운데에서 내려오고, 끊기지 않게 줄 사이 간격(#list 의 gap 6px)까지 덮는다 */
-.kid { margin:-6px 0 0 23px; padding:6px 0 0 10px; border-left:1.5px solid var(--chip-border); }
+.kid { margin:-6px 0 0 17px; padding:6px 0 0 10px; border-left:1.5px solid var(--chip-border); }
+/* 폴더 안에서는 이름이 끝까지 양보한다 (좁은 패널 + 아주 큰 캐릭터에서도 시간이 남게) */
+.kid .ws { min-width:0; }
 @media (max-width: 240px) { .kid { margin-left:2px; padding-left:6px; } } /* 아주 좁으면 덜 들여 쓴다 (큰 캐릭터 + 긴 상태 글자가 넘치지 않게) */
 /* 맨 위 바 (⚙·의견·별·✓✓ 완료 전체 읽음 처리): 바로 아래 탭 바와 같은 둥근 회색 바이고, 버튼은 그림뿐이다. 0.23 까지는 패널 맨 아래에 있었다 (뼈대는 src/chips.ts 의 shellHtml).
    바·업데이트 소식·탭 바 사이의 간격은 6px 로 같다 */
@@ -456,8 +452,8 @@ function setList(items: readonly Entry[]): void {
   if (opening !== undefined) list.querySelector(`[data-open="${CSS.escape(opening)}"]`)?.classList.add('opening')
 }
 
-/** 묶음 머리 줄의 상태 개수를 워크스페이스 이름이 다 보이는 가장 넉넉한 모양으로 맞춘다
- *  (fitCounts: 글자 알약 → 색 점과 숫자 → 이름 아래 줄 → 프로젝트를 빼고 다시 알약 → 점 → 이름만).
+/** 묶음 머리 줄의 상태 개수를 폴더 이름이 다 보이는 가장 넉넉한 모양으로 맞춘다
+ *  (fitCounts: 글자 알약 → 색 점과 숫자 → 이름 줄바꿈).
  *  늘 알약부터 다시 재므로 몇 번 불러도 같은 결과이고, 그리는 작업 안에서 재어 깜빡이지 않는다 */
 function fitHeads(): void {
   if (setOpen) return // 설정 화면에서는 목록이 숨어 있어 너비가 0 으로 재진다 (닫으면 다시 그리며 잰다)
@@ -465,7 +461,7 @@ function fitHeads(): void {
   fitCounts(
     [...$('list').querySelectorAll<HTMLElement>('.gh')],
     (head, shape) => {
-      for (const name of ['dots', 'under', 'bare'] as const) head.classList.toggle(name, SHAPE_CLASSES[shape].includes(name))
+      for (const name of ['dots', 'wrap'] as const) head.classList.toggle(name, SHAPE_CLASSES[shape].includes(name))
     },
     (head) => {
       const name = head.querySelector('.gw')

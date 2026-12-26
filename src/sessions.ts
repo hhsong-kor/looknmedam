@@ -26,6 +26,8 @@ export type Row = {
   workspaceName: string
   /** 워크스페이스가 속한 프로젝트(레포) 이름. 모르면 빈 값 */
   project?: string
+  /** 그 프로젝트의 Orca id (workspace.list 의 projectId). 같은 프로젝트의 워크스페이스를 폴더 하나에 모을 때 쓴다. 모르거나 프로젝트가 없으면 넣지 않는다 */
+  projectId?: string
   title: string
   agent: string | null
   state: AgentState

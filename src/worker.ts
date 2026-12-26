@@ -123,7 +123,7 @@ const PANEL_WAIT_MS = 2_000
 type Wait = { state: 'blocked' | 'waiting'; sawDialog: boolean; resumedAt?: number; waitSince?: number; unsure?: number }
 const isWaiting = (s: AgentState): s is 'blocked' | 'waiting' => s === 'blocked' || s === 'waiting'
 
-type Workspace = { id: string; name: string; project?: string | null; status?: { state: string; terminalCount: number } }
+type Workspace = { id: string; name: string; project?: string | null; projectId?: string | null; status?: { state: string; terminalCount: number } }
 
 /** 칩에 보일 프로젝트 이름. Orca 가 준 것만 쓴다 (프로젝트 묶음 폴더처럼 주지 않으면 보이지 않는다) */
 export function projectOf(w: Pick<Workspace, 'project'>): string {
@@ -137,6 +137,13 @@ export default function activate(orca: OrcaWorkerApi): void {
   const names = new Map<string, string>()
   /** 워크스페이스 id → 프로젝트(레포) 이름 */
   const projects = new Map<string, string>()
+  /** 워크스페이스 id → 프로젝트 id. 프로젝트가 없거나(폴더 워크스페이스) Orca 가 주지 않으면 없다 */
+  const projectIds = new Map<string, string>()
+  /** 줄에 넣을 프로젝트 id. 모르면 필드를 아예 넣지 않는다 (Orca 는 undefined 값이 든 응답을 거절한다) */
+  const projectIdOf = (workspaceId: string | null | undefined, prev: Row | undefined): Pick<Row, 'projectId'> => {
+    const projectId = (workspaceId && projectIds.get(workspaceId)) || prev?.projectId
+    return projectId ? { projectId } : {}
+  }
   /** 이벤트의 pane 키 → 목록 키 (이벤트에 터미널 id 가 빠져 와도 같은 줄로 모으려고) */
   const paneAlias = new Map<string, string>()
   /** 에이전트 세션 id → 목록 키 */
@@ -1003,10 +1010,12 @@ export default function activate(orca: OrcaWorkerApi): void {
     if (stopped) return
     names.clear()
     projects.clear()
+    projectIds.clear()
     for (const w of workspaces) {
       names.set(w.id, w.name)
       const project = projectOf(w)
       if (project) projects.set(w.id, project)
+      if (w.projectId) projectIds.set(w.id, w.projectId)
     }
     // 최근에 닫은 세션: 하루가 지난 것과, 지운 워크스페이스의 것(다시 열 곳이 없다)은 뺀다
     closed = liveClosed(closed, Date.now()).filter((c) => !allWorkspaces || names.has(c.workspaceId))
@@ -1069,6 +1078,7 @@ export default function activate(orca: OrcaWorkerApi): void {
           // 이름·제목을 모르면 빈 값으로 두고, 화면에서 언어에 맞춰 채운다 (displayTitle)
           workspaceName: (wsId && names.get(wsId)) || prev?.workspaceName || '',
           project: (wsId && projects.get(wsId)) || prev?.project || '',
+          ...projectIdOf(wsId, prev),
           title:
             a.task?.title ||
             tabTitle ||
@@ -1300,6 +1310,7 @@ export default function activate(orca: OrcaWorkerApi): void {
       // 이름은 마지막으로 읽은 워크스페이스 목록이 우선 (이름을 바꾸면 이벤트에서도 바로 따라간다)
       workspaceName: (workspaceId && names.get(workspaceId)) || prev?.workspaceName || '',
       project: (workspaceId && projects.get(workspaceId)) || prev?.project || '',
+      ...projectIdOf(workspaceId, prev),
       // 터미널 제목은 자주 바뀐다(스피너 등). 이미 아는 제목(작업 제목)이 있으면 그대로 둔다
       title: prev?.title || goodTitle(e.title, prev?.agent ?? null) || '',
       agent: prev?.agent ?? null,

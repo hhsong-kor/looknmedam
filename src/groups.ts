@@ -1,11 +1,11 @@
-// 목록 묶기: '내 차례'(승인·멈춤)를 늘 펼쳐 두고, 나머지 세션은 워크스페이스별 묶음으로 접어 둔다.
+// 목록 묶기: '내 차례'(승인·멈춤)를 늘 펼쳐 두고, 나머지 세션은 프로젝트별 폴더로 접어 둔다 (프로젝트가 없으면 워크스페이스별).
 // 순수 함수 (DOM 을 쓰지 않아 Node 테스트가 된다). 화면에 넣는 일과 저장은 panel.ts 가 한다.
 import { DAM, type Art } from './characters'
-import { chipHtml, esc, listItems, splitProject } from './chips'
+import { chipHtml, esc, listItems } from './chips'
 import { t, type Lang } from './i18n'
-import { categoryOf, countByCategory, isBackground, matches, placeOf, type Category, type Counts, type Kind, type Row } from './sessions'
+import { categoryOf, countByCategory, isBackground, matches, type Category, type Counts, type Kind, type Row } from './sessions'
 
-/** 목록 모양: 워크스페이스로 묶기(기본) / 한 목록(묶지 않음) */
+/** 목록 모양: 폴더로 묶기(기본) / 한 목록(묶지 않음) */
 export const LIST_LAYOUTS = ['groups', 'flat'] as const
 export type ListLayout = (typeof LIST_LAYOUTS)[number]
 export const LAYOUT_KEY = 'layout'
@@ -18,15 +18,17 @@ export function parseLayout(v: unknown): ListLayout {
 /** 사람이 직접 접거나(false) 펼친(true) 묶음. 여기 없는 묶음은 기본(보고 있는 곳만 펼침)을 따른다 */
 export type Folds = Record<string, boolean>
 export const FOLDS_KEY = 'folds'
-/** id 로 나눈 묶음의 key 앞머리 (groupKey) */
-const WITH_ID = 'w:'
+/** id 로 나눈 묶음의 key 앞머리 (groupKey): 프로젝트 id, 프로젝트가 없는 세션의 워크스페이스 id.
+ *  0.24 까지는 모두 워크스페이스로 나눴다. 그때 저장한 프로젝트 워크스페이스의 값은 맞는 묶음이 없어 쓰이지 않고 남았다가, 지운 워크스페이스 정리나 한도로 빠진다 */
+const PROJECT = 'p:'
+const WORKSPACE = 'w:'
 /** 저장하는 기억의 한도. 넘으면 지금 목록에 없는 묶음의 오래된 기억부터 버린다 (capFolds) */
 export const MAX_FOLDS = 200
 
 /** 저장된 값(또는 저장하려는 값) 검사. id 로 나눈 묶음만 남긴다: id 없는 묶음의 key 에는 프로젝트·워크스페이스 이름이 들어 있어 저장하지 않는다 */
 export function parseFolds(v: unknown): Folds {
   if (!v || typeof v !== 'object' || Array.isArray(v)) return {}
-  return Object.fromEntries(Object.entries(v).filter(([k, open]) => k.startsWith(WITH_ID) && typeof open === 'boolean'))
+  return Object.fromEntries(Object.entries(v).filter(([k, open]) => (k.startsWith(PROJECT) || k.startsWith(WORKSPACE)) && typeof open === 'boolean'))
 }
 
 /** 바뀐 접힘을 더한다. 방금 더한 것이 맨 뒤이고, 바뀐 것이 없으면 받은 객체 그대로 */
@@ -146,7 +148,7 @@ export function foldMemory(io: { read(): Promise<unknown>; save(changes: Folds):
       try {
         await io.save(changes)
       } catch (e) {
-        console.warn('looknmedam: could not save folded workspaces', e)
+        console.warn('looknmedam: could not save folder folds', e)
         return
       }
       // 보낸 묶음은 놓는다. 보낸 뒤에 또 바꾼 묶음만 그 저장이 끝날 때까지 붙든다
@@ -156,20 +158,28 @@ export function foldMemory(io: { read(): Promise<unknown>; save(changes: Folds):
   }
 }
 
-/** 묶음을 가르는 값. 이름이 같은 다른 워크스페이스를 합치지 않게 id 로 나눈다.
- *  id 를 모르는 세션(옛 Orca 등)은 프로젝트·워크스페이스 이름으로 묶는다 */
+/** 묶음을 가르는 값: 프로젝트 id → 워크스페이스 id → 이름. 프로젝트가 같으면 워크스페이스가 달라도 한 묶음이다.
+ *  이름이 같은 다른 프로젝트를 합치지 않게 이름은 id 를 하나도 모를 때만 쓴다: 프로젝트 이름만 알고 id 는 모르면(옛 Orca) 워크스페이스마다 나눈다.
+ *  Orca 의 프로젝트 id 는 등록한 저장소마다 하나라, 같은 저장소를 두 번 등록했으면(다른 호스트 등) 묶음도 둘이다 */
 export function groupKey(row: Row): string {
-  return row.workspaceId ? WITH_ID + row.workspaceId : `n:${JSON.stringify([row.project?.trim() ?? '', row.workspaceName])}`
+  if (row.projectId) return PROJECT + row.projectId
+  return row.workspaceId ? WORKSPACE + row.workspaceId : `n:${JSON.stringify([row.project?.trim() ?? '', row.workspaceName])}`
 }
 
-/** 지운 워크스페이스(workspace.removed)의 묶음. 이벤트의 두 id 는 다를 수 있고, 행에는 어느 쪽이든 들어 있을 수 있다 */
+/** 묶음(폴더)의 이름 하나: 프로젝트 이름, 프로젝트가 없으면 워크스페이스 이름. 이름을 아직 모르는 줄이 섞여 있을 수 있어 아는 줄의 것을 쓴다 */
+export function groupName(rows: readonly Row[], fallback: string): string {
+  const first = (name: (r: Row) => string | undefined) => rows.map((r) => name(r)?.trim()).find(Boolean)
+  return first((r) => r.project) ?? first((r) => r.workspaceName) ?? fallback
+}
+
+/** 지운 워크스페이스(workspace.removed)의 묶음 (프로젝트 묶음은 다른 워크스페이스가 남아 있을 수 있어 지우지 않는다). 이벤트의 두 id 는 다를 수 있고, 행에는 어느 쪽이든 들어 있을 수 있다 */
 export function removedKeys(e: { workspaceId: string; workspaceListId?: string }): string[] {
-  return [e.workspaceId, e.workspaceListId].filter((id) => !!id).map((id) => WITH_ID + id)
+  return [e.workspaceId, e.workspaceListId].filter((id) => !!id).map((id) => WORKSPACE + id)
 }
 
 export type Group = { key: string; rows: Row[]; here: boolean; open: boolean }
 
-/** 정렬된 목록을 내 차례(승인·멈춤)와 워크스페이스 묶음으로 나눈다. 세션 하나는 한 곳에만 들어간다.
+/** 정렬된 목록을 내 차례(승인·멈춤)와 묶음(groupKey)으로 나눈다. 세션 하나는 한 곳에만 들어간다.
  *  묶음 순서는 남은 첫 세션이 앞선 순서, 안의 순서는 받은 그대로 */
 export function groupRows(sorted: readonly Row[], folds: Folds): { turn: Row[]; groups: Group[] } {
   const turn: Row[] = []
@@ -223,27 +233,17 @@ export function faceKind(rows: readonly Row[], order: readonly Kind[]): Kind {
   return rows.filter((r) => categoryOf(r) === lead).every(isBackground) ? 'idle' : lead
 }
 
-/** 머리 줄의 상태 개수 모양, 넉넉한 쪽부터: 글자 알약("작업 중 2") → 색 점과 숫자 → 색 점과 숫자를 이름 아래 줄에 →
- *  프로젝트를 화면에서 빼고 다시 글자 알약(bare-pills) → 색 점과 숫자(bare-dots) →
- *  이름만(bare: 프로젝트를 빼고 개수도 아래 줄로 내린다. 그래도 길면 이름을 줄바꿈한다. 이 모양에서는 이름이 잘리지 않는다).
- *  0.24.0 은 프로젝트를 빼면 곧바로 bare 였다: 프로젝트가 빠져 이름 옆에 자리가 남아도 개수가 아래 줄에 남았다 */
-export const COUNT_SHAPES = ['pills', 'dots', 'under', 'bare-pills', 'bare-dots', 'bare'] as const
+/** 머리 줄의 상태 개수 모양, 넉넉한 쪽부터: 글자 알약("작업 중 2") → 색 점과 숫자 → 색 점과 숫자를 둔 채 이름을 줄바꿈.
+ *  개수는 늘 이름 옆에 있다 (0.24.0 은 이름이 길면 개수를 아래 줄로 내렸다) */
+export const COUNT_SHAPES = ['pills', 'dots', 'wrap'] as const
 export type CountShape = (typeof COUNT_SHAPES)[number]
 
-/** 모양마다 머리 줄에 붙이는 클래스 (패널 CSS 의 .gh.dots·.gh.under·.gh.bare): dots 색 점과 숫자, under 개수를 이름 아래 줄에, bare 프로젝트를 화면에서 뺌 */
-export const SHAPE_CLASSES: Record<CountShape, readonly ('dots' | 'under' | 'bare')[]> = {
-  pills: [],
-  dots: ['dots'],
-  under: ['dots', 'under'],
-  'bare-pills': ['bare'],
-  'bare-dots': ['bare', 'dots'],
-  bare: ['bare', 'dots', 'under']
-}
+/** 모양마다 머리 줄에 붙이는 클래스 (패널 CSS 의 .gh.dots·.gh.wrap): dots 색 점과 숫자, wrap 이름 줄바꿈 */
+export const SHAPE_CLASSES: Record<CountShape, readonly ('dots' | 'wrap')[]> = { pills: [], dots: ['dots'], wrap: ['dots', 'wrap'] }
 
-/** 이름이 먼저다: 줄마다 워크스페이스 이름이 한 줄에 다 보이는 가장 넉넉한 모양을 고른다. 어느 모양에서도 한 줄에 안 들어가면 마지막 모양으로 둔다
+/** 이름이 먼저다: 줄마다 폴더 이름이 한 줄에 다 보이는 가장 넉넉한 모양을 고른다. 어느 모양에서도 한 줄에 안 들어가면 마지막 모양으로 둔다
  *  (이름을 줄바꿈하므로 그때도 끝까지 보인다).
- *  단계마다 남은 줄을 한꺼번에 바꾸고(use) 한꺼번에 잰다(fits): 줄이 많아도 화면 배치는 단계 수만큼만 다시 잡는다.
- *  프로젝트 앞쪽이 … 로 줄어드는 것은 0.23 처럼 그대로 둔다 (끝 글자와 워크스페이스 이름이 남는다) */
+ *  단계마다 남은 줄을 한꺼번에 바꾸고(use) 한꺼번에 잰다(fits): 줄이 많아도 화면 배치는 단계 수만큼만 다시 잡는다 */
 export function fitCounts<T>(heads: readonly T[], use: (head: T, shape: CountShape) => void, fits: (head: T) => boolean): void {
   let left = heads
   for (const shape of COUNT_SHAPES) {
@@ -260,27 +260,19 @@ export function fitCounts<T>(heads: readonly T[], use: (head: T, shape: CountSha
 export const nameFits = (textWidth: number, boxWidth: number, textRight = 0, lineRight = Infinity): boolean =>
   textWidth <= boxWidth + 0.005 && textRight <= lineRight + 0.005
 
-/** 묶음 머리 줄: 폴더 그림(접기 표시를 겸한다) · 프로젝트 › 워크스페이스 · 상태별 알약(상태 글자와 개수, 사용자 순서).
- *  좁으면 프로젝트 앞쪽부터 줄인다 (칩 둘째 줄과 같게). 알약의 색 점(<i>)은 좁아서 점으로 줄였을 때만 보인다 (패널 CSS 의 .gh.dots, fitCounts) */
-function headHtml(g: Group, lang: Lang, order: readonly Kind[], folder: Art): string {
+/** 묶음 머리 줄: 폴더 그림(접기 표시를 겸한다) · 폴더 이름(groupName) · 상태별 알약(상태 글자와 개수, 사용자 순서).
+ *  알약의 색 점(<i>)은 좁아서 점으로 줄였을 때만 보인다 (패널 CSS 의 .gh.dots, fitCounts) */
+function headHtml(g: Group, name: string, lang: Lang, order: readonly Kind[], folder: Art): string {
   const m = t(lang)
-  // 이름을 아직 모르는 줄이 섞여 있을 수 있다 → 아는 줄의 이름
-  const named = g.rows.find((r) => r.workspaceName) ?? g.rows[0]
-  const workspace = named.workspaceName || m.currentWorkspace
-  const project = named.project?.trim() ?? ''
-  const [head, tail] = splitProject(project)
-  const pj = project && project !== workspace
-    ? `<span class="gp">${esc(head)}</span>${tail ? `<span class="gt">${esc(tail)}</span>` : ''}<span class="gs">›</span>`
-    : ''
   const c = countByCategory(g.rows)
   // 화면 낭독기에는 이름 뒤에 ", 완료 2, 작업 중 1" 로 이어 읽힌다 (쉼표는 화면에 안 보임)
   const counts = order.filter((k) => c[k]).map((k) =>
     `<span class="t-${k}" title="${esc(`${m.state[k]} ${c[k]}`)}"><i></i><span class="sr">, </span><span class="gl">${esc(m.state[k])} </span>${c[k]}</span>`
   ).join('')
   return (
-    `<button class="gh${g.here ? ' here' : ''}" type="button" data-fold="${esc(g.key)}" aria-expanded="${g.open}" title="${esc(placeOf(named, m.currentWorkspace))}">` +
+    `<button class="gh${g.here ? ' here' : ''}" type="button" data-fold="${esc(g.key)}" aria-expanded="${g.open}" title="${esc(name)}">` +
     folderHtml(folder[faceKind(g.rows, order)]) +
-    `<span class="gx"><span class="gn">${pj}<b class="gw">${esc(workspace)}</b>${g.here ? `<span class="sr"> (${esc(m.viewing)})</span>` : ''}</span>` +
+    `<span class="gx"><span class="gn"><b class="gw">${esc(name)}</b>${g.here ? `<span class="sr"> (${esc(m.viewingInside)})</span>` : ''}</span>` +
     `<span class="gc">${counts}</span></span></button>`
   )
 }
@@ -362,8 +354,9 @@ export function listEntries(
         `<button id="foldAll" type="button">${esc(anyOpen(groups) ? m.foldAll : m.unfoldAll)}</button></div>`
     })
     for (const g of groups) {
-      out.push({ key: `head:${g.key}`, html: headHtml(g, lang, order, folder) })
-      if (g.open) for (const r of g.rows) out.push({ key: `kid:${r.key}`, html: `<div class="kid">${chipHtml(r, now, art, lang, false)}</div>` })
+      const name = groupName(g.rows, m.currentWorkspace)
+      out.push({ key: `head:${g.key}`, html: headHtml(g, name, lang, order, folder) })
+      if (g.open) for (const r of g.rows) out.push({ key: `kid:${r.key}`, html: `<div class="kid">${chipHtml(r, now, art, lang, name)}</div>` })
     }
   }
   return out

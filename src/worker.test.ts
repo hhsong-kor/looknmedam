@@ -3440,3 +3440,27 @@ test('접힘 기억: 저장소를 못 읽으면 실패를 돌려주고 덮어쓰
   assert.equal(paramsOf(h, 'storage.set').filter((p) => p.key === 'folds').length, 0)
   await worker.deactivate()
 })
+
+test('프로젝트 id: 목록이 준 것을 줄에 싣고(이벤트로 생긴 줄도), 없으면(폴더 워크스페이스·옛 Orca) 필드를 넣지 않는다', async () => {
+  const [w] = WS.workspaces
+  const h = foldHost({}, {
+    'workspace.list': { workspaces: [
+      { ...w, id: 'w1', name: 'one', project: 'shop', projectId: 'P1' }, { ...w, id: 'w2', name: 'two', project: 'shop', projectId: 'P1' }, { ...w, id: 'bot', name: 'bot', project: null, projectId: null }
+    ], truncated: false },
+    'agents.list': (p: { workspaceId?: string }) => ({ agents: p?.workspaceId === 'w1' ? [agent('t1', 'working', '하나', T0)] : p?.workspaceId === 'bot' ? [agent('t3', 'working', '봇', T0)] : [] })
+  })
+  const worker = await mountWorker(main, { host: h })
+  await worker.request('sessions.get')
+  await worker.emit('agent.status.changed', { workspaceId: 'w2', workspaceListId: 'w2', paneKey: 'p2', terminalId: 't2', title: '둘', state: 'working', receivedAt: Date.now() })
+  const { rows } = await worker.request('sessions.get')
+  const by = (key: string) => rows.find((r) => r.key === key)!
+  assert.equal(by('t1').projectId, 'P1')
+  assert.equal(by('t2').projectId, 'P1')
+  assert.ok(!('projectId' in by('t3')))
+  // 프로젝트 폴더의 접힘도 저장하고, 워크스페이스 하나를 지워도 프로젝트의 기억은 남는다
+  await worker.request('groups.fold', { folds: { 'p:P1': true } })
+  await worker.emit('workspace.removed', { workspaceId: 'w2', workspaceListId: 'w2', kind: 'worktree', path: '/x' })
+  await worker.request('groups.fold', { folds: {} })
+  assert.deepEqual(foldsOf(h), { 'p:P1': true })
+  await worker.deactivate()
+})
