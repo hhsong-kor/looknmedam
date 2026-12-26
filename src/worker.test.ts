@@ -4299,3 +4299,101 @@ quick('Orca 에서 본 완료: 단조 시계가 없으면 스스로 내리지 �
     if (desc) Object.defineProperty(globalThis, 'performance', desc)
   }
 }, SEEN_SLOW)
+
+// ── 터미널 id 도 세션 id 도 없이 목록에 올라온 채팅 (Orca 가 id 를 주지 않은 것) ──────────
+// 목록의 줄에는 워크스페이스와 에이전트 종류뿐이고 이벤트에는 pane 뿐이라, 둘을 이을 값이 없다
+type AnonChat = { terminalId: null; title: string | null; agent: string; state: string; stateStartedAt: number }
+const anonChat = (state: string, at = T0): AnonChat => ({ terminalId: null, title: null, agent: 'claude', state, stateStartedAt: at })
+/** id 없는 채팅의 이벤트: 터미널 id 도 세션 id 도 없이 pane 만 알려 준다 */
+const paneOnly = (paneKey: string, state: 'working' | 'blocked' | 'waiting' | 'done', at: number, outcome?: Outcome) => ({
+  workspaceId: 'w1', workspaceListId: 'w1', paneKey, state, receivedAt: at, ...(outcome ? { mainAgent: ended(outcome, at) } : {})
+})
+/** w1 의 에이전트 목록을 바꿔 가며 쓰는 가짜 Orca (승인 알림 켜짐, 완료 알림 꺼짐) */
+const anonHost = (list: unknown[]) => host([], { 'agents.list': (p: { workspaceId?: string }) => ({ agents: p?.workspaceId === 'w1' ? list : [] }) })
+const shapeOf = (snap: { rows: { key: string; state: string; stopped?: boolean }[] }) => snap.rows.map((r) => [r.key, r.state, !!r.stopped])
+
+test('id 없는 채팅: 그 워크스페이스에 id 없는 줄이 하나뿐이면 pane 만 알려 준 이벤트를 그 줄에 잇는다 (실패는 멈춤으로 보이고 알리며, 다시 읽어도 멈춤이다)', async () => {
+  const list = [anonChat('working')]
+  const h = anonHost(list)
+  const worker = await mountWorker(main, { host: h })
+  await worker.request('sessions.get')
+  await worker.emit('agent.status.changed', paneOnly('p', 'done', T0 + 10, 'failure'))
+  let snap = await worker.request('sessions.get')
+  assert.deepEqual(shapeOf(snap), [['w1:claude', 'done', true]])
+  // 목록은 어떻게 끝났는지 모른 채 완료라고만 알려 준다
+  list[0] = anonChat('done', T0 + 10)
+  snap = await worker.request('sessions.refresh')
+  assert.deepEqual(shapeOf(snap), [['w1:claude', 'done', true]])
+  assert.deepEqual(snap.counts, { all: 1, waiting: 0, stopped: 1, done: 0, working: 0, idle: 0 })
+  await wait()
+  assert.deepEqual(paramsOf(h, 'notifications.show').map((p) => p.title), ['멈춤 — my-app'])
+  assert.deepEqual(worker.refusals, [])
+  await worker.deactivate()
+})
+
+test('id 없는 채팅: 같은 워크스페이스에 같은 종류가 둘이면 줄도 둘이다 (한 줄로 겹쳐 승인 대기가 가려지지 않는다)', async () => {
+  const worker = await mountWorker(main, { host: anonHost([anonChat('waiting'), anonChat('working')]) })
+  const snap = await worker.request('sessions.get')
+  assert.deepEqual(shapeOf(snap), [['w1:claude', 'waiting', false], ['w1:claude#2', 'working', false]])
+  assert.deepEqual([snap.counts.waiting, snap.counts.working], [1, 1])
+  assert.deepEqual(worker.refusals, [])
+  await worker.deactivate()
+})
+
+test('id 없는 채팅: id 없는 줄이 둘 이상이면 어느 줄의 것인지 가릴 수 없는 실패를 아무 줄에도 붙이지 않고, 따로 멈춤으로 남긴다 (다시 읽어도 완료로만 남지 않는다)', async () => {
+  const list = [anonChat('working'), anonChat('working')]
+  const h = anonHost(list)
+  const worker = await mountWorker(main, { host: h })
+  await worker.request('sessions.get')
+  await worker.emit('agent.status.changed', paneOnly('p', 'done', T0 + 10, 'failure'))
+  let snap = await worker.request('sessions.get')
+  assert.deepEqual(shapeOf(snap), [['p', 'done', true], ['w1:claude', 'working', false], ['w1:claude#2', 'working', false]])
+  // 둘 가운데 하나가 완료로 읽힌다: 그 줄이 실패한 줄인지는 알 수 없다
+  list[1] = anonChat('done', T0 + 10)
+  snap = await worker.request('sessions.refresh')
+  assert.deepEqual(shapeOf(snap), [['p', 'done', true], ['w1:claude#2', 'done', false], ['w1:claude', 'working', false]])
+  // id 없는 줄이 하나도 남지 않으면(둘 다 닫힘) 그 멈춤 줄도 거둔다
+  list.length = 0
+  snap = await worker.request('sessions.refresh')
+  assert.deepEqual(shapeOf(snap), [])
+  assert.deepEqual(worker.refusals, [])
+  await worker.deactivate()
+})
+
+test('id 없는 채팅: 목록에 오르기 전에 온 실패는 따로 멈춤으로 두었다가, 그 pane 의 다음 이벤트가 하나뿐인 id 없는 줄에 이어질 때 그 줄로 옮기고 알린다', async () => {
+  const list: AnonChat[] = []
+  const h = anonHost(list)
+  const worker = await mountWorker(main, { host: h })
+  await worker.request('sessions.get')
+  await worker.emit('agent.status.changed', paneOnly('p', 'done', T0 + 10, 'failure'))
+  list.push(anonChat('done', T0 + 10))
+  let snap = await worker.request('sessions.refresh')
+  assert.deepEqual(shapeOf(snap), [['p', 'done', true], ['w1:claude', 'done', false]])
+  await wait()
+  assert.equal(paramsOf(h, 'notifications.show').length, 0) // 처음 보는 줄로 온 완료는 알리지 않는다
+  await worker.emit('agent.status.changed', paneOnly('p', 'done', T0 + 20)) // 판정 없이 다시 온 완료
+  snap = await worker.request('sessions.get')
+  assert.deepEqual(shapeOf(snap), [['w1:claude', 'done', true]])
+  await wait()
+  assert.deepEqual(paramsOf(h, 'notifications.show').map((p) => p.title), ['멈춤 — my-app'])
+  assert.deepEqual(worker.refusals, [])
+  await worker.deactivate()
+})
+
+test('id 없는 채팅: 세션 id 가 실린 이벤트와, 배치에 터미널 창으로 있는 pane 의 이벤트는 id 없는 줄에 잇지 않는다', async () => {
+  fakeCli({ layout: okJson(layoutJson({ active: 'tab1', tabs: [{ tabId: 'tab1', title: '터미널', panes: termPane('t1', '터미널') }] })) })
+  try {
+    const worker = await mountWorker(main, { host: anonHost([agent('t1', 'working', '터미널'), anonChat('working')]) })
+    await worker.request('sessions.get')
+    // 터미널 id 가 빠져 온 터미널 창의 이벤트 (배치에서 그 pane 이 터미널 t1 의 창이다)
+    await worker.emit('agent.status.changed', paneOnly('tab1:leaf-t1', 'done', T0 + 10, 'failure'))
+    // 세션 id 가 있으면 목록도 그 세션을 id 와 함께 알려 준다 → id 없는 줄의 것이 아니다
+    await worker.emit('agent.status.changed', { ...paneOnly('p9', 'done', T0 + 20, 'failure'), sessionId: 'sess-9' })
+    const snap = await worker.request('sessions.get')
+    assert.deepEqual(shapeOf(snap).find(([key]) => key === 'w1:claude'), ['w1:claude', 'working', false])
+    assert.deepEqual(worker.refusals, [])
+    await worker.deactivate()
+  } finally {
+    CLI.run = NO_CLI
+  }
+})
