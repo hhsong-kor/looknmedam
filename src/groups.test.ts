@@ -5,7 +5,7 @@ import { assert, test } from 'orca/testing'
 import { DAM, type Art } from './characters'
 import { chipHtml, listItems } from './chips'
 import { settingsHtml, DEFAULT_VIEW } from './custom'
-import { anyOpen, capFolds, COUNT_SHAPES, DAM_FOLDER, damFace, faceKind, fitCounts, focusTargets, foldMemory, folderHtml, folderPicture, groupKey, groupRows, latestRead, layoutSectionHtml, listEntries, MAX_FOLDS, nameFits, parseFolds, parseLayout, patchList, removedKeys, retryRead, settledWithin, SHAPE_CLASSES, withFolds, withoutFolds, type CountShape, type Folds } from './groups'
+import { anyOpen, capFolds, COUNT_SHAPES, DAM_FOLDER, damFace, faceKind, fitCounts, focusTargets, foldMemory, folderHtml, folderPicture, groupKey, groupRows, latestRead, layoutSectionHtml, listEntries, MAX_FOLDS, movedHeads, nameFits, parseFolds, parseLayout, patchList, removedKeys, retryRead, settledWithin, SHAPE_CLASSES, withFolds, withoutFolds, type CountShape, type Folds } from './groups'
 import { MESSAGES, t, type Lang } from './i18n'
 import { countByCategory, DEFAULT_ORDER, sortRows, type Kind, type Row } from './sessions'
 
@@ -111,6 +111,23 @@ test('폴더: 워크스페이스마다 저장된 옛 접힘 값은 프로젝트 
   assert.deepEqual(groupRows(sortRows(PROJECTS), parseFolds(now)).groups.map((g) => g.open), [true, false, false])
   // × 뒤의 초점은 프로젝트 폴더로 돌아간다
   assert.deepEqual(focusTargets({ hide: 'a1' }, PROJECTS, ['p:P1', 'w:bot'], 'all')?.[2], ['fold', 'p:P1'])
+})
+
+test('폴더가 다른 폴더로 합쳐지면 (프로젝트 id 를 뒤늦게 알았다) 그 세션이 들어간 새 머리 줄을 알려 준다', () => {
+  const was = [row('a', 'fr', 'working'), row('b', 'fr', 'done'), row('c', 'bot', 'done')]
+  const now = was.map((r) => (r.workspaceId === 'fr' ? { ...r, projectId: 'P1' } : r))
+  assert.deepEqual(movedHeads('w:fr', was, now), ['p:P1'])
+  assert.deepEqual(movedHeads('w:bot', was, now), []) // 그대로인 폴더
+  assert.deepEqual(movedHeads('w:fr', was, now.slice(2)), []) // 세션이 모두 끝났다
+  // 패널: 머리 줄에 초점이 있었고 그 줄이 사라졌을 때만 옮긴다
+  assert.match(PANEL, /if \(headFocus !== undefined && !has\('fold', headFocus\)\)/)
+})
+
+test('폴더 안 칩의 둘째 줄: 이름의 최소 폭이 안 나오면 채팅·시간이 다음 줄로 간다 (이름도 시간도 잘리지 않게)', () => {
+  assert.match(rule('.kid .sub'), /flex-wrap:wrap/)
+  // 줄을 나눌지는 최소 폭(3em)으로 정하고, 자리가 있으면 이름 길이까지만 늘어난다: 자리가 있는 칩의 높이는 그대로다
+  assert.match(rule('.kid .ws'), /flex:1 1 3em; max-width:max-content/)
+  assert.match(rule('.kid .rest'), /white-space:normal/)
 })
 
 test('묶기: 채팅 세션도 같은 워크스페이스 묶음에 들고, 둘째 줄에 채팅 표시와 시간이 남는다', () => {

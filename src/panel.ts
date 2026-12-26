@@ -7,7 +7,7 @@ import { closedHtml, firstFit, shellHtml, tabsHtml } from './chips'
 import type { Closed } from './closed'
 import { artOf, containSize, coverCrop, folderArtOf, keepsGif, keepsWhole, DEFAULT_VIEW, isCharacterKey, parseView, pickValue, viewCss, VIEW_COLORS, VIEW_KEY, type View, keyOf, MAX_SAVE_CHARS, parseCustom, parsePrefs, parseSize, PREFS_KEY, MOVING_PX, PICTURE_PX, PICTURE_SLOTS, readSlots, settingsHtml, slotJobs, SIZE_KEY, sizeVars, stepKeep, type CustomArt, type PictureSlot, type Prefs, PREF_KEYS, type Size } from './custom'
 import { fileSizeText, gifDataUrl, isGif, movingWebp, parseGif, type Gif } from './gif'
-import { anyOpen, fitCounts, FOLDS_KEY, focusTargets, foldMemory, groupRows, latestRead, LAYOUT_KEY, listEntries, nameFits, parseFolds, parseLayout, patchList, retryRead, settledWithin, SHAPE_CLASSES, type Drawn, type Entry, type Folds, type ListLayout } from './groups'
+import { anyOpen, fitCounts, FOLDS_KEY, focusTargets, foldMemory, groupRows, latestRead, LAYOUT_KEY, listEntries, movedHeads, nameFits, parseFolds, parseLayout, patchList, retryRead, settledWithin, SHAPE_CLASSES, type Drawn, type Entry, type Folds, type ListLayout } from './groups'
 import { langOf, t } from './i18n'
 import { ISSUE_NEW_URL, issueUrl, osOf, REPO_URL } from './report'
 import { CATEGORIES, countByCategory, DEFAULT_ORDER, moveKind, ORDER_KEY, parseOrder, sortRows, type Category, type Counts, type Kind, type Row } from './sessions'
@@ -254,8 +254,9 @@ html.dark #set .vsw { background:var(--sw-d); box-shadow:inset 0 0 0 1px rgba(25
 .gh.wrap .gw { white-space:normal; overflow-wrap:anywhere; }
 /* 들여 쓴 칩: 왼쪽 선은 폴더 가운데에서 내려오고, 끊기지 않게 줄 사이 간격(#list 의 gap 6px)까지 덮는다 */
 .kid { margin:-6px 0 0 17px; padding:6px 0 0 10px; border-left:1.5px solid var(--chip-border); }
-/* 폴더 안에서는 이름이 끝까지 양보한다 (좁은 패널 + 아주 큰 캐릭터에서도 시간이 남게) */
-.kid .ws { min-width:0; }
+/* 폴더 안의 둘째 줄: 이름에 3em 도 안 남으면 채팅·시간을 다음 줄로 보낸다 (좁은 패널 + 아주 큰 캐릭터에서도 둘 다 읽히게).
+   자리가 있으면 이름은 제 길이까지 늘어나고 줄은 하나다 */
+.kid .sub { flex-wrap:wrap; } .kid .ws { flex:1 1 3em; max-width:max-content; } .kid .rest { flex:0 1 auto; white-space:normal; }
 @media (max-width: 240px) { .kid { margin-left:2px; padding-left:6px; } } /* 아주 좁으면 덜 들여 쓴다 (큰 캐릭터 + 긴 상태 글자가 넘치지 않게) */
 /* 맨 위 바 (⚙·의견·별·✓✓ 완료 전체 읽음 처리): 바로 아래 탭 바와 같은 둥근 회색 바이고, 버튼은 그림뿐이다. 0.23 까지는 패널 맨 아래에 있었다 (뼈대는 src/chips.ts 의 shellHtml).
    바·업데이트 소식·탭 바 사이의 간격은 6px 로 같다 */
@@ -536,6 +537,8 @@ function render(): void {
                   : active?.dataset.reopen !== undefined
                     ? `[data-reopen="${CSS.escape(active.dataset.reopen)}"]`
                     : active?.id ? `#${CSS.escape(active.id)}` : null
+  const headFocus = active?.dataset.fold
+  const [was, has] = [rowsShown, (name: string, value: string) => document.querySelector<HTMLElement>(`[data-${name}="${CSS.escape(value)}"]`)]
   renderChar()
   if (setHtml($('tabs'), tabsHtml(counts, filter, lang, order))) fitTabs() // 같은 작업 안에서 재어 깜빡이지 않는다
   if (loaded && layoutReady) {
@@ -557,9 +560,11 @@ function render(): void {
   }
   rowsShown = rows
   if (focusSel) document.querySelector<HTMLElement>(focusSel)?.focus()
+  // 초점이 있던 머리 줄이 다른 폴더로 합쳐졌으면 그 세션이 들어간 새 머리 줄로
+  if (headFocus !== undefined && !has('fold', headFocus)) movedHeads(headFocus, was, rows).map((k) => has('fold', k)).find(Boolean)?.focus()
   // 칩·✓·× 는 사라졌을 수 있다 (묶음이 접혔거나 확인함으로 감) → 그다음 가까운 곳 (키보드 자리를 잃지 않게)
   for (const [i, [name, value]] of (chipFocus || []).entries()) {
-    const el = document.querySelector<HTMLElement>(`[data-${name}="${CSS.escape(value)}"]`)
+    const el = has(name, value)
     if (el) return el.focus({ preventScroll: i > 0 }) // 대신 고른 곳이 멀어도 보던 자리에서 화면이 튀지 않게
   }
 }

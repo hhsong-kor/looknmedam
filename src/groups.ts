@@ -330,6 +330,12 @@ export function focusTargets(
   return [...out, ...near.map((x): [string, string] => ['fold', x.h]), ['filter', filter]]
 }
 
+/** 사라진 묶음(key)의 세션이 지금 들어 있는 다른 묶음들 (프로젝트 id 를 뒤늦게 알아 폴더가 합쳐진 때). 머리 줄의 초점을 옮길 때 쓴다 */
+export function movedHeads(key: string, was: readonly Row[], now: readonly Row[]): string[] {
+  const keys = new Set(was.filter((r) => groupKey(r) === key).map((r) => r.key))
+  return [...new Set(now.filter((r) => keys.has(r.key)).map(groupKey))].filter((k) => k !== key)
+}
+
 /** 목록에 그릴 줄들. 묶는 것은 '전체' 탭의 묶기 모양뿐이고, 그 밖에는 listItems 그대로.
  *  folder: 묶음 머리 줄의 폴더에 넣을 그림 (상태마다. 패널이 folderArtOf 로 고른다) */
 export function listEntries(
