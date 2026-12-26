@@ -4600,3 +4600,70 @@ test('워크스페이스 목록이 잘려 왔을 때 빠진 워크스페이스�
   assert.deepEqual(worker.refusals, [])
   await worker.deactivate()
 })
+
+test('서브에이전트가 도는 동안 받은 메인 에이전트의 실패는, 판정 없이 온 마지막 완료에도 이어져 멈춤이 되고 알린다', async () => {
+  const h = host([agent('t1', 'working', '코드 리뷰')])
+  const worker = await mountWorker(main, { host: h })
+  await worker.request('sessions.get')
+  // 메인 에이전트는 실패로 끝났고 서브에이전트는 아직 돈다 (합친 상태는 작업 중)
+  await worker.emit('agent.status.changed', { ...pane(1), state: 'working', receivedAt: T0 + 60_000, mainAgent: ended('failure', T0 + 60_000) })
+  let snap = await worker.request('sessions.get')
+  assert.deepEqual(snap.rows.map((r) => [r.state, !!r.stopped]), [['working', false]])
+  // 서브에이전트까지 끝난 완료에는 mainAgent 가 실리지 않았다
+  await worker.emit('agent.status.changed', { ...pane(1), state: 'done', receivedAt: T0 + 300_000 })
+  snap = await worker.request('sessions.get')
+  assert.deepEqual(snap.rows.map((r) => [r.state, !!r.stopped]), [['done', true]])
+  await wait()
+  assert.deepEqual(paramsOf(h, 'notifications.show').map((p) => p.title), ['멈춤 — my-app'])
+  assert.deepEqual(Object.keys(stoppedIn(h) ?? {}), ['t1'])
+  assert.deepEqual(worker.refusals, [])
+  await worker.deactivate()
+})
+
+test('서브에이전트가 도는 동안 받은 판정은 그 턴에만 쓴다: 메인 에이전트가 다시 일하면 버리고, 뒤에 온 판정이 앞의 것을 바꾼다', async () => {
+  const h = host([agent('t1', 'working', '코드 리뷰'), agent('t2', 'working', '빌드')])
+  const worker = await mountWorker(main, { host: h })
+  await worker.request('sessions.get')
+  // t1: 실패한 뒤 메인 에이전트가 다시 일하기 시작했다 (새 턴) → 그 뒤의 판정 없는 완료는 완료다
+  await worker.emit('agent.status.changed', { ...pane(1), state: 'working', receivedAt: T0 + 1000, mainAgent: ended('failure', T0 + 1000) })
+  await worker.emit('agent.status.changed', { ...pane(1), state: 'working', receivedAt: T0 + 2000, mainAgent: { state: 'working', stateStartedAt: T0 + 2000 } })
+  await worker.emit('agent.status.changed', { ...pane(1), state: 'done', receivedAt: T0 + 3000 })
+  // t2: 실패 판정 뒤에 성공 판정이 왔다 → 완료다
+  await worker.emit('agent.status.changed', { ...pane(2), state: 'working', receivedAt: T0 + 1000, mainAgent: ended('failure', T0 + 1000) })
+  await worker.emit('agent.status.changed', { ...pane(2), state: 'working', receivedAt: T0 + 2000, mainAgent: ended('success', T0 + 2000) })
+  await worker.emit('agent.status.changed', { ...pane(2), state: 'done', receivedAt: T0 + 3000 })
+  const snap = await worker.request('sessions.get')
+  assert.deepEqual(snap.rows.map((r) => [r.key, r.state, !!r.stopped]), [['t1', 'done', false], ['t2', 'done', false]])
+  await wait()
+  assert.equal(paramsOf(h, 'notifications.show').length, 0)
+  await worker.deactivate()
+})
+
+test('서브에이전트가 도는 동안 받은 메인 에이전트의 실패는, 마지막 완료를 이벤트가 아니라 목록으로 알게 돼도 멈춤이 되고 알린다', async () => {
+  const list = [agent('t1', 'working', '코드 리뷰')]
+  const h = host(list)
+  const worker = await mountWorker(main, { host: h })
+  await worker.request('sessions.get')
+  const heard = Date.now()
+  await worker.emit('agent.status.changed', { ...pane(1), state: 'working', receivedAt: heard, mainAgent: ended('failure', heard) })
+  list[0] = agent('t1', 'done', '코드 리뷰', heard + 1000) // 완료 이벤트는 받지 못했다
+  const snap = await worker.request('sessions.refresh')
+  assert.deepEqual(snap.rows.map((r) => [r.state, !!r.stopped]), [['done', true]])
+  await wait()
+  assert.deepEqual(paramsOf(h, 'notifications.show').map((p) => p.title), ['멈춤 — my-app'])
+  await worker.deactivate()
+})
+
+test('서브에이전트가 도는 동안 받은 판정은 그 완료에만 쓴다: 멈춘 뒤 판정 없이 다시 일하고 끝난 것은 완료다', async () => {
+  const h = host([agent('t1', 'working', '코드 리뷰')])
+  const worker = await mountWorker(main, { host: h })
+  await worker.request('sessions.get')
+  await worker.emit('agent.status.changed', { ...pane(1), state: 'working', receivedAt: T0 + 1000, mainAgent: ended('failure', T0 + 1000) })
+  await worker.emit('agent.status.changed', { ...pane(1), state: 'done', receivedAt: T0 + 2000 })
+  assert.deepEqual((await worker.request('sessions.get')).rows.map((r) => [r.state, !!r.stopped]), [['done', true]])
+  // 다음 턴: 메인 에이전트의 상태가 실리지 않은 이벤트만 왔다
+  await worker.emit('agent.status.changed', { ...pane(1), state: 'working', receivedAt: T0 + 3000 })
+  await worker.emit('agent.status.changed', { ...pane(1), state: 'done', receivedAt: T0 + 4000 })
+  assert.deepEqual((await worker.request('sessions.get')).rows.map((r) => [r.state, !!r.stopped]), [['done', false]])
+  await worker.deactivate()
+})
