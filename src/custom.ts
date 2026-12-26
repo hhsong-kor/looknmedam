@@ -350,23 +350,29 @@ export function orderSectionHtml(order: readonly Kind[], lang: Lang): string {
   )
 }
 
-/** 패널 설정 화면의 '보관'·'알림' 값. 워커가 플러그인 저장소(PREFS_KEY)에 갖고, 패널은 prefs.get·prefs.set 요청으로 읽고 바꾼다.
- *  0.19.x 까지는 Orca 설정(contributes.settings)에 있었다 → 워커가 시작할 때 저장소에 없으면 한 번 옮긴다 */
-export type Prefs = { keepDays: number; notifyWaiting: boolean; notifyDone: boolean }
-export const PREF_KEYS = ['keepDays', 'notifyWaiting', 'notifyDone'] as const
+/** 패널 설정 화면의 '확인함'·'보관'·'알림' 값. 워커가 플러그인 저장소(PREFS_KEY)에 갖고, 패널은 prefs.get·prefs.set 요청으로 읽고 바꾼다.
+ *  0.19.x 까지는 Orca 설정(contributes.settings)에 있었다 → 워커가 시작할 때 저장소에 없으면 한 번 옮긴다.
+ *  seenByViewing = 패널을 누르지 않고 Orca 에서 직접 본 완료·멈춤도 확인함으로 내린다 (src/seen.ts) */
+export type Prefs = { keepDays: number; notifyWaiting: boolean; notifyDone: boolean; seenByViewing: boolean }
+export const PREF_KEYS = ['keepDays', 'notifyWaiting', 'notifyDone', 'seenByViewing'] as const
 export type PrefKey = (typeof PREF_KEYS)[number]
+/** 켜고 끄는 값 (설정 화면의 스위치). 화면에 나오는 순서 */
+export const TOGGLE_KEYS = ['seenByViewing', 'notifyWaiting', 'notifyDone'] as const
+export type ToggleKey = (typeof TOGGLE_KEYS)[number]
 export const PREFS_KEY = 'prefs'
 export const DEFAULT_KEEP_DAYS = 7
 
 /** 저장값(예전 Orca 설정 값 포함) 검사:
- *  보관은 유한한 숫자일 때 0 이상 정수(아니면 7일), 승인 알림은 false 일 때만 끔, 완료 알림은 true 일 때만 켬 */
+ *  보관은 유한한 숫자일 때 0 이상 정수(아니면 7일), 승인 알림은 false 일 때만 끔, 완료 알림은 true 일 때만 켬,
+ *  Orca 에서 본 완료 확인은 false 일 때만 끔 (0.24.0 까지 저장한 값에는 없다 → 켬) */
 export function parsePrefs(v: unknown): Prefs {
   const o = v && typeof v === 'object' && !Array.isArray(v) ? (v as Record<string, unknown>) : {}
   const keep = o.keepDays
   return {
     keepDays: typeof keep === 'number' && Number.isFinite(keep) ? Math.max(0, Math.floor(keep)) : DEFAULT_KEEP_DAYS,
     notifyWaiting: o.notifyWaiting !== false,
-    notifyDone: o.notifyDone === true
+    notifyDone: o.notifyDone === true,
+    seenByViewing: o.seenByViewing !== false
   }
 }
 
@@ -375,16 +381,19 @@ export function stepKeep(days: number, delta: 1 | -1): number {
   return Math.max(0, Math.floor(days) + delta)
 }
 
-/** 설정 화면의 '보관'·'알림' 부분. 알림 줄은 줄 전체가 스위치(role="switch") 버튼이다.
+/** 설정 화면의 '확인함'·'보관'·'알림' 부분. 스위치 줄은 줄 전체가 스위치(role="switch") 버튼이다.
  *  화면 낭독기용 연결: −/+ 는 지금 값(keepVal·keepUnit)을 설명으로 읽어, 누를 때마다 바뀐 값이 들린다.
  *  스위치는 이름(줄 제목)과 설명(힌트)을 따로 읽는다 */
 export function prefsSectionHtml(prefs: Prefs, lang: Lang): string {
   const m = t(lang)
   const n = prefs.keepDays
-  const toggle = (key: 'notifyWaiting' | 'notifyDone', label: string, hint: string) =>
+  const toggle = (key: ToggleKey, label: string, hint: string) =>
     `<button type="button" role="switch" class="opt" data-toggle="${key}" aria-checked="${prefs[key]}" aria-labelledby="${key}L" aria-describedby="${key}H">` +
     `<span class="tx"><b id="${key}L">${esc(label)}</b><small id="${key}H">${esc(hint)}</small></span><span class="sw" aria-hidden="true"></span></button>`
   return (
+    `<section aria-labelledby="seenT"><h4 id="seenT">${esc(m.seenTitle)}</h4>` +
+    toggle('seenByViewing', m.seenByViewingLabel, m.seenByViewingHint) +
+    `</section>` +
     `<section aria-labelledby="keepT"><h4 id="keepT">${esc(m.keepTitle)}</h4>` +
     `<div class="opt"><span class="tx"><b id="keepL">${esc(m.keepLabel)}</b><small>${esc(m.keepHint)}</small></span>` +
     `<span class="num" role="group" aria-labelledby="keepL"><button type="button" data-keep="-1" aria-label="${esc(m.keepLess)}" aria-describedby="keepVal keepUnit"${n <= 0 ? ' disabled' : ''}>−</button>` +
@@ -397,8 +406,8 @@ export function prefsSectionHtml(prefs: Prefs, lang: Lang): string {
   )
 }
 
-/** ⚙ 를 누르면 패널 전체가 되는 설정 화면: ← (목록으로)·제목 + 내 캐릭터(폴더 속 그림 포함) + 캐릭터 크기(미리보기) + 보고 있는 워크스페이스 색 + 목록 모양 + 순서 + 보관 + 알림.
- *  prefs 가 null 이면(워커에서 한 번도 못 읽음) 보관·알림은 그리지 않는다 */
+/** ⚙ 를 누르면 패널 전체가 되는 설정 화면: ← (목록으로)·제목 + 내 캐릭터(폴더 속 그림 포함) + 캐릭터 크기(미리보기) + 보고 있는 워크스페이스 색 + 목록 모양 + 순서 + 확인함 + 보관 + 알림.
+ *  prefs 가 null 이면(워커에서 한 번도 못 읽음) 확인함·보관·알림은 그리지 않는다 */
 export function settingsHtml(custom: CustomArt | null, order: readonly Kind[], size: Size, view: View, prefs: Prefs | null, lang: Lang, layout: ListLayout = 'groups'): string {
   const m = t(lang)
   return (

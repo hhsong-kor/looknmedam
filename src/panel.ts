@@ -5,7 +5,7 @@ import type { Snapshot } from './protocol'
 import { DAM, type Art } from './characters'
 import { closedHtml, firstFit, shellHtml, tabsHtml } from './chips'
 import type { Closed } from './closed'
-import { artOf, containSize, coverCrop, folderArtOf, keepsGif, keepsWhole, DEFAULT_VIEW, isCharacterKey, parseView, pickValue, viewCss, VIEW_COLORS, VIEW_KEY, type View, keyOf, MAX_SAVE_CHARS, parseCustom, parsePrefs, parseSize, PREFS_KEY, MOVING_PX, PICTURE_PX, PICTURE_SLOTS, readSlots, settingsHtml, slotJobs, SIZE_KEY, sizeVars, stepKeep, type CustomArt, type PictureSlot, type Prefs, PREF_KEYS, type Size } from './custom'
+import { artOf, containSize, coverCrop, folderArtOf, keepsGif, keepsWhole, DEFAULT_VIEW, isCharacterKey, parseView, pickValue, viewCss, VIEW_COLORS, VIEW_KEY, type View, keyOf, MAX_SAVE_CHARS, parseCustom, parsePrefs, parseSize, PREFS_KEY, MOVING_PX, PICTURE_PX, PICTURE_SLOTS, readSlots, settingsHtml, slotJobs, SIZE_KEY, sizeVars, stepKeep, type CustomArt, type PictureSlot, type Prefs, PREF_KEYS, TOGGLE_KEYS, type Size } from './custom'
 import { fileSizeText, gifDataUrl, isGif, movingWebp, parseGif, type Gif } from './gif'
 import { anyOpen, fitCounts, FOLDS_KEY, focusTargets, foldMemory, groupRows, latestRead, LAYOUT_KEY, listEntries, nameFits, parseFolds, parseLayout, patchList, retryRead, settledWithin, SHAPE_CLASSES, type Drawn, type Entry, type Folds, type ListLayout } from './groups'
 import { langOf, t } from './i18n'
@@ -1128,8 +1128,8 @@ function charClick(t: HTMLElement): boolean {
   }
   const toggle = t.closest<HTMLElement>('[data-toggle]')
   if (toggle) {
-    const key = toggle.dataset.toggle
-    if (!prefs || (key !== 'notifyWaiting' && key !== 'notifyDone')) return true
+    const key = TOGGLE_KEYS.find((k) => k === toggle.dataset.toggle)
+    if (!prefs || !key) return true
     void savePref(key, !prefs[key])
     document.querySelector<HTMLElement>(`[data-toggle="${key}"]`)?.focus()
     return true

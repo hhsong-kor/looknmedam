@@ -42,7 +42,7 @@ Orca shows agent state on tabs, on worktree cards and in its Agents feed. That t
 - **See the question before you jump.** An approval chip shows the terminal's last lines — the command and the question — so you know if it is a quick "yes".
 - **A ping when it needs you.** A desktop notification the moment an agent starts waiting for approval, not only when it finishes.
 - **Stopped is not Done.** A session that ended on a failure, such as running out of tokens, shows as a red `Stopped` instead of hiding among `Done`.
-- **Done stays out of the way.** Done moves to `Seen` once you look, leaves after 7 days, or goes now with `×`.
+- **Done stays out of the way.** Done moves to `Seen` once you look, from the panel or in Orca itself, leaves after 7 days, or goes now with `×`.
 - **Background shells aren't "working".** A finished agent that left a dev server running turns grey (`Background shell`) instead of looking busy forever.
 - And Dam's face tells you the state before you read a word.
 
@@ -63,6 +63,7 @@ Orca shows agent state on tabs, on worktree cards and in its Agents feed. That t
   - Under `All`, approval and stopped sessions stay open at the top as **Your turn**. The rest is grouped by workspace, one row each: a folder with your character's face looking out, the workspace name, and a pill per state with its count (`Done 4`, `Working 2`). The face shows the state that comes first in your order. Where the panel is too narrow for the name, the pills shrink to colored dots with numbers and then move below the name, so the name stays readable. Only the workspace you are viewing starts unfolded. Click a workspace to fold or unfold it (its folder opens and closes), or use **Collapse all** / **Expand all**. What you fold or unfold yourself is remembered and wins over that default, also when you go to that workspace later. The other tabs show a plain list, and **⚙ Settings** → *List layout* → *One list* brings the plain list back under `All` too.
   - Order: approval → stopped → done → working → seen; within a group, the one waiting longest comes first.
   - Click a chip to jump to its terminal. Opening a done or stopped chip, or pressing `✓`, moves it to `Seen`. ✓✓ in the bar at the top (`Mark all done as seen`) does it for every done chip (stopped ones stay); ✓✓ is hidden while nothing is done.
+  - A done or stopped session also moves to `Seen` when you look at it in Orca itself, without the panel. It follows the eye icon. One that was in another workspace or behind another tab moves once you go to it and stay for about 1.5 seconds (passing through does not count). One that finishes on the screen you are viewing stays until you switch to another tab or workspace, so that what finished while you were away still shows as `Done` when you come back; switching away right as it finishes leaves it as `Done`. A tab switch inside a workspace is noticed within about 3 seconds while the panel is open and within about 30 seconds while it is closed. While you are viewing a chat, file or browser tab the eye is also on the first terminal tab, so a done session there counts as seen too, and a move from the first terminal tab to such a tab goes unnoticed. A screen change made by a program rather than by you counts the same way. Without the `orca` command this works only in workspaces with at most one terminal. A session moved by mistake is still under the `Seen` tab, and **⚙ Settings** → *Seen* turns this off.
   - Hover a done, stopped or seen chip to show `×`, which removes it from the list. It comes back if that session starts working again.
   - `Stopped` is what Orca marks with a red dot: the main agent's turn ended on a failure (out of tokens or usage limit, an authentication error, …) or was cut off. A session you stopped yourself with `Esc` shows as `Done`, and while subagents are still running it stays `Working` until they finish. Orca does not tell plugins why a session stopped, so the reason is not shown. A session that stopped while the plugin was off, or on an older Orca that does not report how a turn ended, shows as `Done`.
   - When the agent has answered but a background shell (a dev server, say) is still running, Claude Code keeps reporting "working". For terminals working longer than a minute, the plugin reads the bottom lines once a minute; if there is a shell marker like `1 shell` and no busy marker ("esc to interrupt"), the chip turns grey and reads `Background shell`. This is a guess from screen text: if Claude Code changes its wording, the chip simply stays "working".
@@ -91,8 +92,8 @@ Orca shows agent state on tabs, on worktree cards and in its Agents feed. That t
 
 ```
 Working ──(needs a human to allow something)──▶ Needs approval ──(allowed)──▶ Working
-Working ──(finished the instructions and stopped)──▶ Done ──(opened / ✓)──▶ Seen
-Working ──(ended on a failure or was cut off, e.g. out of tokens)──▶ Stopped ──(opened / ✓)──▶ Seen
+Working ──(finished the instructions and stopped)──▶ Done ──(opened / viewed in Orca / ✓)──▶ Seen
+Working ──(ended on a failure or was cut off, e.g. out of tokens)──▶ Stopped ──(opened / viewed in Orca / ✓)──▶ Seen
 Done / Stopped / Seen ──(new instructions)──▶ Working
 ```
 
@@ -103,21 +104,22 @@ Done / Stopped / Seen ──(new instructions)──▶ Working
 
 ## Settings
 
-Press **⚙** at the top of the panel. Next to your character, its size, the list layout, the order and the color of the workspace you are viewing, the settings screen has these three:
+Press **⚙** at the top of the panel. Next to your character, its size, the list layout, the order and the color of the workspace you are viewing, the settings screen has these four:
 
 | Setting | Default | Meaning |
 |---|---|---|
+| Seen → *Mark as seen when viewed in Orca* | on | Also move a done or stopped session to `Seen` when you look at it in Orca itself. Off: only opening it from the panel or pressing `✓` moves it |
 | Retention → *Keep finished sessions* | 7 days | How long done, stopped and seen sessions stay. 0 keeps them until the terminal closes |
 | Notifications → *When approval is needed* | on | Notification when an agent waits for approval or stops on a failure |
 | Notifications → *When an agent is done* | off | Notification when an agent finishes (can be frequent) |
 
-Since 0.20.0 they are no longer in Orca Settings → Plugins → Looknme Dam. Values you changed there in an earlier version are carried over when you update.
+Since 0.20.0 the keep and notification settings are no longer in Orca Settings → Plugins → Looknme Dam. Values you changed there in an earlier version are carried over when you update.
 
 ## Everything stays local
 
 - No network requests, no external fonts or scripts, no analytics.
 - Terminal text is read only for the last lines of a chip waiting for approval and the bottom lines of long-running ones. It is shown, never stored or sent.
-- Saved, in the plugin's own storage on this computer: seen, removed and stopped sessions, recently closed sessions (title, workspace and project names, agent and session ID; removed a day after closing, at the next check while Orca runs), the language, your character pictures (and the picture in the folders), the character size, the color of the workspace you are viewing, the list layout, the workspaces you folded or unfolded (by workspace ID; forgotten when you remove the workspace while the plugin runs, and at most about 200 are kept), your order, how long to keep finished sessions and your notification choices, and the last version whose update notice you closed.
+- Saved, in the plugin's own storage on this computer: seen, removed and stopped sessions, recently closed sessions (title, workspace and project names, agent and session ID; removed a day after closing, at the next check while Orca runs), the language, your character pictures (and the picture in the folders), the character size, the color of the workspace you are viewing, the list layout, the workspaces you folded or unfolded (by workspace ID; forgotten when you remove the workspace while the plugin runs, and at most about 200 are kept), your order, how long to keep finished sessions, your notification choices and whether viewing in Orca marks as seen, and the last version whose update notice you closed.
 - The feedback and ☆ buttons and *What's new* only open a GitHub page in your browser (a prefilled issue, this repository, or the release notes). Nothing leaves your computer until you submit or star it yourself.
 
 <a id="install"></a>
@@ -137,7 +139,7 @@ Since 0.20.0 they are no longer in Orca Settings → Plugins → Looknme Dam. Va
 | `terminal:read` | Read the last few lines of a terminal waiting for approval (again every 3 to 10 seconds, to notice that you approved), and the bottom lines of long-running ones (shown only, never stored) |
 | `history:read` | Read session titles of chat-pane agents (not the conversation) |
 | `notifications:show` | Approval, stopped and done notifications |
-| `storage:own` | Remember seen/removed/stopped and recently closed sessions, the language, your own character pictures, the character size, the color of the workspace you are viewing, the list layout and folded workspaces, your order, how long to keep finished sessions and your notification choices (plugin-private storage) |
+| `storage:own` | Remember seen/removed/stopped and recently closed sessions, the language, your own character pictures, the character size, the color of the workspace you are viewing, the list layout and folded workspaces, your order, how long to keep finished sessions, your notification choices and whether viewing in Orca marks as seen (plugin-private storage) |
 | `settings:own` | Read, once, the keep-days and notification settings an earlier version saved in Orca's settings, to carry them over |
 
 It does not ask to type into terminals or read your files, and it starts an agent only when you press ↻ Reopen.
