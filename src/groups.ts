@@ -260,6 +260,13 @@ export function fitCounts<T>(heads: readonly T[], use: (head: T, shape: CountSha
 export const nameFits = (textWidth: number, boxWidth: number, textRight = 0, lineRight = Infinity): boolean =>
   textWidth <= boxWidth + 0.005 && textRight <= lineRight + 0.005
 
+/** 제목 줄의 설명을 줄 위쪽에 띄울까: 보이는 영역(0 ~ viewHeight) 안에서 아래에 자리가 있으면 아래(false),
+ *  없고 위에 있으면 위, 둘 다 없으면 더 넓은 쪽. gap 은 줄과 설명 사이 (패널 CSS 와 같은 4px) */
+export function tipAbove(rowTop: number, rowBottom: number, tipHeight: number, viewHeight: number, gap = 4): boolean {
+  const below = viewHeight - rowBottom - gap
+  return below < tipHeight && rowTop - gap > below
+}
+
 /** 묶음 머리 줄: 폴더 그림(접기 표시를 겸한다) · 폴더 이름(groupName) · 상태별 알약(상태 글자와 개수, 사용자 순서).
  *  알약의 색 점(<i>)은 좁아서 점으로 줄였을 때만 보인다 (패널 CSS 의 .gh.dots, fitCounts) */
 function headHtml(g: Group, name: string, lang: Lang, order: readonly Kind[], folder: Art): string {

@@ -5,7 +5,7 @@ import { assert, test } from 'orca/testing'
 import { DAM, type Art } from './characters'
 import { chipHtml, esc, listItems } from './chips'
 import { settingsHtml, DEFAULT_VIEW } from './custom'
-import { anyOpen, capFolds, COUNT_SHAPES, DAM_FOLDER, damFace, faceKind, fitCounts, focusTargets, foldMemory, folderHtml, folderPicture, groupKey, groupRows, latestRead, layoutSectionHtml, listEntries, MAX_FOLDS, movedHeads, nameFits, parseFolds, parseLayout, patchList, removedKeys, retryRead, settledWithin, SHAPE_CLASSES, withFolds, withoutFolds, type CountShape, type Folds } from './groups'
+import { anyOpen, capFolds, COUNT_SHAPES, DAM_FOLDER, damFace, faceKind, fitCounts, focusTargets, foldMemory, folderHtml, folderPicture, groupKey, groupRows, latestRead, layoutSectionHtml, listEntries, MAX_FOLDS, movedHeads, nameFits, tipAbove, parseFolds, parseLayout, patchList, removedKeys, retryRead, settledWithin, SHAPE_CLASSES, withFolds, withoutFolds, type CountShape, type Folds } from './groups'
 import { MESSAGES, t, type Lang } from './i18n'
 import { countByCategory, DEFAULT_ORDER, sortRows, type Kind, type Row } from './sessions'
 
@@ -603,6 +603,18 @@ test('완료 모두 확인: 그림과 긴·짧은 글자, 이름과 개수가 �
   assert.ok(PANEL.includes('\n.sec:not(.short) .short, .sec.short .full, .sec.icon .full { display:none; }\n'))
   assert.ok(!PANEL.includes('#dismissAll .short')) // id 선택자로 숨기면 .sec.short 이 이기지 못해 짧은 글자가 안 나온다
   assert.match(rule('.sec'), /white-space:nowrap/)
+})
+
+test('완료 모두 확인의 설명: 아래에 자리가 없으면 위에, 둘 다 없으면 넓은 쪽에 띄운다', () => {
+  // (줄의 위, 줄의 아래, 설명 높이, 보이는 높이). 줄과 설명 사이는 4px
+  assert.equal(tipAbove(100, 123, 25, 360), false) // 넉넉하면 지금처럼 아래
+  assert.equal(tipAbove(308, 331, 25, 360), false) // 아래에 꼭 맞는다
+  assert.equal(tipAbove(309, 332, 25, 360), true) // 1px 모자라면 위
+  assert.equal(tipAbove(20, 43, 25, 60), true) // 둘 다 모자라면 넓은 쪽
+  assert.equal(tipAbove(10, 33, 25, 60), false)
+  assert.match(rule('#list #dismissAll.up::after'), /top:auto; bottom:calc\(100% \+ 4px\)/)
+  // 뜰 때(커서·초점)와 떠 있는 동안 자리가 바뀔 때(스크롤·창 크기·다시 그리기) 정한다
+  assert.match(PANEL, /for \(const type of \['mouseover', 'focusin', 'scroll', 'resize'\]\) window\.addEventListener\(type, placeTip, \{ capture: true, passive: true \}\)/)
 })
 
 test("'한 목록'은 제목 줄 말고는 묶지 않은 목록 그대로다 (빈 안내 포함)", () => {

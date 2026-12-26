@@ -7,7 +7,7 @@ import { closedHtml, firstFit, shellHtml, tabsHtml } from './chips'
 import type { Closed } from './closed'
 import { artOf, containSize, coverCrop, folderArtOf, keepsGif, keepsWhole, DEFAULT_VIEW, isCharacterKey, parseView, pickValue, viewCss, VIEW_COLORS, VIEW_KEY, type View, keyOf, MAX_SAVE_CHARS, parseCustom, parsePrefs, parseSize, PREFS_KEY, MOVING_PX, PICTURE_PX, PICTURE_SLOTS, readSlots, settingsHtml, slotJobs, SIZE_KEY, sizeVars, stepKeep, type CustomArt, type PictureSlot, type Prefs, PREF_KEYS, type Size } from './custom'
 import { fileSizeText, gifDataUrl, isGif, movingWebp, parseGif, type Gif } from './gif'
-import { anyOpen, fitCounts, FOLDS_KEY, focusTargets, foldMemory, groupRows, latestRead, LAYOUT_KEY, listEntries, movedHeads, nameFits, parseFolds, parseLayout, patchList, retryRead, settledWithin, SHAPE_CLASSES, type Drawn, type Entry, type Folds, type ListLayout } from './groups'
+import { anyOpen, fitCounts, FOLDS_KEY, focusTargets, foldMemory, groupRows, latestRead, LAYOUT_KEY, listEntries, movedHeads, nameFits, parseFolds, parseLayout, patchList, retryRead, settledWithin, SHAPE_CLASSES, tipAbove, type Drawn, type Entry, type Folds, type ListLayout } from './groups'
 import { langOf, t } from './i18n'
 import { ISSUE_NEW_URL, issueUrl, osOf, REPO_URL } from './report'
 import { CATEGORIES, countByCategory, DEFAULT_ORDER, moveKind, ORDER_KEY, parseOrder, sortRows, type Category, type Counts, type Kind, type Row } from './sessions'
@@ -272,6 +272,7 @@ html.dark #set .vsw { background:var(--sw-d); box-shadow:inset 0 0 0 1px rgba(25
    버튼이 아니라 줄을 기준으로 놓아 좁은 패널에서도 밖으로 나가지 않는다: 바의 아이콘은 바의 왼쪽 끝, 목록 제목 줄의 ✓✓ 는 그 줄의 오른쪽 끝에 맞추고, 줄보다 길면 줄을 바꾼다 */
 #bar button:hover::after, #bar button:focus-visible::after, #dismissAll:hover::after, #dismissAll:focus-visible::after { content:attr(data-tip); position:absolute; z-index:2; top:calc(100% + 4px); left:0; max-width:100%; box-sizing:border-box; padding:5px 9px; border-radius:8px; background:var(--chip-fg); color:var(--orca-background); font-size:11px; line-height:1.35; white-space:normal; pointer-events:none; }
 #list #dismissAll::after { left:auto; right:0; font-weight:400; }
+#list #dismissAll.up::after { top:auto; bottom:calc(100% + 4px); } /* 보이는 영역 아래쪽에 자리가 없을 때 (placeTip) */
 /* 커서가 한 버튼 위에 있으면 키보드 초점이 있는 다른 버튼의 설명은 숨긴다 (같은 자리에 두 개가 겹쳐 뜨지 않게) */
 #bar:has(button:hover) button:focus-visible:not(:hover)::after { content:none; }
 /* 설정 화면에서 마우스로 돌아온 직후에는 ⚙ 의 커서 설명을 쉰다 (restGearTip). 키보드 초점의 설명은 그대로 뜬다 */
@@ -489,6 +490,14 @@ function fitTitles(): void {
     }
   }
 }
+/** '완료 모두 확인'의 설명이 떠 있으면 보이는 영역에서 잘리지 않는 쪽에 둔다 (tipAbove). 자리가 있으면 늘 아래쪽이다 */
+function placeTip(): void {
+  const b = document.getElementById('dismissAll')
+  if (!b?.matches(':hover, :focus-visible')) return
+  const row = (b.parentElement as HTMLElement).getBoundingClientRect()
+  b.classList.toggle('up', tipAbove(row.top, row.bottom, parseFloat(getComputedStyle(b, '::after').height), document.documentElement.clientHeight))
+}
+for (const type of ['mouseover', 'focusin', 'scroll', 'resize']) window.addEventListener(type, placeTip, { capture: true, passive: true })
 // 패널 너비가 바뀌면 다시 잰다 (높이만 바뀐 것은 목록을 그릴 때 이미 쟀다). 탭 줄처럼 관찰 알림 밖(다음 프레임)에서 클래스를 바꾼다
 let listWidth = -1
 new ResizeObserver(([entry]) => {
@@ -565,6 +574,7 @@ function render(): void {
   if (focusSel) document.querySelector<HTMLElement>(focusSel)?.focus()
   // ✓✓ 완료 모두 확인에 초점이 있는 채로 버튼이 사라지면 (Enter 로 완료를 모두 옮겼을 때) 초점이 BODY 로 빠진다 → 탭 줄로
   if (active?.id === 'dismissAll' && !document.getElementById('dismissAll')) focusTab()
+  placeTip() // 위의 줄이 늘거나 줄어 제목 줄이 옮겨졌을 수 있다
   // 초점이 있던 머리 줄이 다른 폴더로 합쳐졌으면 그 세션이 들어간 새 머리 줄로
   if (headFocus !== undefined && !has('fold', headFocus)) movedHeads(headFocus, was, rows).map((k) => has('fold', k)).find(Boolean)?.focus()
   // 칩·✓·× 는 사라졌을 수 있다 (묶음이 접혔거나 확인함으로 감) → 그다음 가까운 곳 (키보드 자리를 잃지 않게)
