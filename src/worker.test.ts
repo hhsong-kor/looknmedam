@@ -4481,7 +4481,8 @@ test('저장해 둔 기록: 못 읽은 동안 다시 일하고 새로 끝난 줄
   const again = Date.now()
   await worker.emit('agent.status.changed', { ...pane(1), state: 'working', receivedAt: again })
   await worker.emit('agent.status.changed', { ...pane(1), state: 'done', receivedAt: again + 1 })
-  list[0] = agent('t1', 'done', '긴 작업', again + 1)
+  // 목록이 적은 새 완료 시각이 옛 표시보다 앞서 있어도(원격 세션은 그쪽 시계로 적는다) 이번 실행에서 다시 일한 것을 봤다
+  list[0] = agent('t1', 'done', '긴 작업', T0 - 30_000)
   failing = false
   const snap = await worker.request('sessions.refresh')
   assert.deepEqual(snap.rows.map((r) => [r.key, r.dismissed, !!r.stopped]), [['t1', false, false]])
