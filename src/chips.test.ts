@@ -629,22 +629,37 @@ test('새로 고침 버튼은 없다: 패널은 목록을 sessions.get 으로만
   assert.match(PANEL_SRC, /\}, RETRY_MS\)\nconst load = sessionReads\.read\n/)
 })
 
-test('목록이 어느 길로 오든(읽기·워커의 알림) 그려지면 기다리던 다시 읽기를 버린다: 정상 목록 위에 읽기 오류가 다시 뜨지 않는다', () => {
-  // 워커의 알림도 읽기와 같은 apply 로 그린다
-  assert.match(PANEL_SRC, /orca\.plugin\.on\('sessions\.changed', apply\)/)
-  const apply = /\nfunction apply\(snap: Snapshot\): void \{\n([\s\S]*?)\n\}\n/.exec(PANEL_SRC)?.[1] ?? ''
-  // 늦게 온 옛 목록은 그리지 않으므로 세지 않는다. 그린 때에만 알린다 (오류 글씨를 지우는 곳과 같다)
-  assert.match(apply, /^  if \(snap\.rev < rev\) return[^\n]*\n/)
-  assert.match(apply, /\$\('err'\)\.style\.display = 'none'\n  render\(\)\n  sessionReads\.applied\(\)[^\n]*$/)
+test('보관·알림 설정을 아직 못 받았으면 설정 화면을 열 때 다시 읽어 본다 (워커가 저장해 둔 설정을 못 읽어 답하지 못한 뒤, 읽히게 됐을 때 그 칸이 돌아오게)', () => {
+  const open = /\nfunction openChar\(\): void \{\n([\s\S]*?)\n\}\n/.exec(PANEL_SRC)?.[1] ?? ''
+  assert.match(open, /\n  if \(!prefs\) void loadPrefs\(\)[^\n]*\n  render\(\)\n/)
 })
 
-test('목록을 그리다가 예외가 나면 그 읽기는 실패로 남는다: 다 그린 뒤에야 제대로 왔다고 알린다 (오류 글씨가 뜨고 3초 뒤 다시 읽는다)', () => {
-  const apply = /\nfunction apply\(snap: Snapshot\): void \{\n([\s\S]*?)\n\}\n/.exec(PANEL_SRC)?.[1] ?? ''
-  // 그리기(render)가 먼저, 알림(applied)이 그 뒤다. 거꾸로면 그리다 난 예외가 '이미 제대로 온 읽기'의 실패로 묻힌다 (retryRead 는 알린 뒤의 실패를 알리지 않는다)
-  assert.match(apply, /\n  render\(\)\n  sessionReads\.applied\(\)[^\n]*$/)
-  assert.ok(!/sessionReads\.applied\(\)[\s\S]*render\(\)/.test(apply))
+test('목록이 어느 길로 오든(읽기·워커의 알림) 그려지면 기다리던 다시 읽기를 버린다: 정상 목록 위에 읽기 오류가 다시 뜨지 않는다', () => {
+  // 워커의 알림도 읽기와 같은 apply 로 그린다. 읽기와 같은 길(sessionReads.draw)을 거쳐, 그리다 예외가 나면 오류 글씨와 다시 읽기로 이어진다
+  assert.match(PANEL_SRC, /orca\.plugin\.on\('sessions\.changed', sessionReads\.draw\)/)
+  assert.ok(!PANEL_SRC.includes("orca.plugin.on('sessions.changed', apply)"))
+  const apply = /\nfunction apply\(snap: Snapshot\): boolean \{\n([\s\S]*?)\n\}\n/.exec(PANEL_SRC)?.[1] ?? ''
+  // 늦게 온 옛 목록은 그리지 않았다고 돌려준다 (false): 제대로 온 것으로 치지 않아, 맞춰 둔 다시 읽기가 남는다
+  assert.match(apply, /^  if \(snap\.rev < rev\) return false[^\n]*\n/)
+  // 그 밖에는 그려 보고, 목록을 실제로 그렸는지를 돌려준다. 제대로 왔다고 알리는 일은 retryRead 가 그 값을 보고 한다 (apply 가 스스로 알리지 않는다)
+  assert.match(apply, /\n  loaded = true\n  return paint\(\)[^\n]*$/)
+  assert.ok(!PANEL_SRC.includes('sessionReads.applied('))
+})
+
+test('목록을 그리다가 예외가 나면 그 읽기는 실패로 남는다: 목록을 실제로 그린 뒤에야 그렸다고 돌려준다 (오류 글씨가 뜨고 3초 뒤 다시 읽는다)', () => {
+  const paint = /\nfunction paint\(\): boolean \{\n([\s\S]*?)\n\}\n/.exec(PANEL_SRC)?.[1] ?? ''
+  // 오류 글씨를 지우고 그린 다음에 돌려준다. 목록 모양을 아직 못 읽어 목록을 그리지 못했으면 그린 것이 아니다 (false)
+  assert.match(paint, /^  \$\('err'\)\.style\.display = 'none'\n  render\(\)\n  return layoutReady[^\n]*$/)
   // 그리지 못한 내용은 그린 것으로 적지 않는다: 다시 읽어 온 목록이 같은 내용이어도 그 자리를 다시 그린다
   assert.match(PANEL_SRC, /function setHtml\(el: Element, html: string\): boolean \{\n  if \(drawn\.get\(el\) === html\) return false\n  el\.innerHTML = html\n  drawn\.set\(el, html\)\n  return true\n\}/)
+})
+
+test('목록 모양을 기다리다 나중에 그리는 첫 화면도 같은 길로 감싼다: 그리다 예외가 나면 오류 글씨와 다시 읽기로 이어지고, 받아 둔 목록을 그린 때에만 제대로 온 것으로 친다', () => {
+  const first = /\nvoid settledWithin\(layoutReads\.run\(\), LAYOUT_WAIT_MS\)\.then\(\(\) => \{\n([\s\S]*?)\n\}\)\n/.exec(PANEL_SRC)?.[1] ?? ''
+  assert.match(first, /^  if \(layoutReady\) return\n  layoutReady = true\n/)
+  // 감싸지 않은 render() 를 부르지 않는다 (예외가 아무 데도 닿지 않고 사라진다)
+  assert.ok(!/\n  render\(\)/.test(first))
+  assert.match(first, /\n  sessionReads\.guard\(\(\) => \{\n    if \(loaded\) return paint\(\)\n    render\(\)\n    return false[^\n]*\n  \}\)$/)
 })
 
 test('✓✓ 가 숨을 때 그 버튼에 초점이 있었으면 활성 분류 탭으로 옮긴다 (Enter 로 완료를 모두 옮긴 뒤 초점이 BODY 로 빠지지 않게)', () => {

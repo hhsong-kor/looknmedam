@@ -446,6 +446,183 @@ test('목록 읽기: 목록이 제대로 온 뒤에는 기다리던 다시 읽�
   assert.equal(io.calls.length, 7)
 })
 
+test('목록 읽기: 받은 목록을 그리다 난 예외는 읽기 실패와 다르다. 그 읽기가 시작된 뒤에 다른 목록이 그려졌어도 알리고 다시 읽는다 (알림으로 온 목록도 같다)', async () => {
+  const timers = new Map<number, { run: () => void; ms: number }>()
+  let ids = 0
+  const clock = { set: (run: () => void, ms: number) => { timers.set(++ids, { run, ms }); return ids }, clear: (id: unknown) => void timers.delete(id as number) }
+  const ring = () => {
+    const [id, timer] = [...timers][0]
+    timers.delete(id)
+    timer.run()
+  }
+  const io = manual<string>()
+  const log: string[] = []
+  /** 그리다가 예외가 나는 목록 */
+  let broken = ''
+  const reads = retryRead(io.call, (v) => {
+    if (v === broken) throw new Error('draw')
+    log.push(`use ${v}`)
+  }, (e) => log.push(`failed ${(e as Error).message}`), 3000, clock)
+  // 1) 겹친 두 읽기 가운데 먼저 시작한 것이 먼저 와서 그려졌다
+  const [a, b] = [reads.read(), reads.read()]
+  io.calls[0].ok('old')
+  await ends(a)
+  assert.deepEqual(log, ['use old'])
+  //    뒤이어 온 더 새 목록을 그리다 예외가 났다 → 화면이 옛 목록에 멈췄다: 알리고, 3초 뒤 다시 읽기를 하나 맞춘다
+  broken = 'new'
+  io.calls[1].ok('new')
+  await ends(b)
+  assert.deepEqual(log, ['use old', 'failed draw'])
+  assert.deepEqual([...timers.values()].map((t) => t.ms), [3000])
+  //    다시 읽어 그려지면 끝난다
+  broken = ''
+  ring()
+  io.calls[2].ok('new')
+  await tick()
+  assert.deepEqual(log, ['use old', 'failed draw', 'use new'])
+  assert.equal(timers.size, 0)
+  // 2) 다른 길(워커의 sessions.changed 알림)로 온 목록을 그리다 예외가 나도 같다
+  broken = 'pushed'
+  reads.draw('pushed')
+  assert.deepEqual(log.slice(3), ['failed draw'])
+  assert.deepEqual([...timers.values()].map((t) => t.ms), [3000])
+  //    3초에 하나: 그 사이 알림이 또 와서 또 실패해도 기다리는 다시 읽기는 늘 하나이고, 읽기가 저절로 시작되지 않는다
+  reads.draw('pushed')
+  reads.draw('pushed')
+  assert.deepEqual(log.slice(3), ['failed draw', 'failed draw', 'failed draw'])
+  assert.deepEqual([...timers.values()].map((t) => t.ms), [3000])
+  assert.equal(io.calls.length, 3)
+  //    알림으로 온 목록이 제대로 그려지면 기다리던 다시 읽기를 버린다
+  reads.draw('good')
+  assert.equal(log.at(-1), 'use good')
+  assert.equal(timers.size, 0)
+  // 3) 되살아나면 안 되는 것: 제대로 그린 뒤에는, 그 전에 시작한 읽기가 '읽다가' 실패해도 알리지 않는다 (정상 목록 위에 옛 오류가 뜨지 않게)
+  const slow = reads.read()
+  reads.draw('fresh')
+  io.calls[3].fail()
+  await ends(slow)
+  assert.equal(log.at(-1), 'use fresh')
+  assert.equal(timers.size, 0)
+  //    그 전에 시작한 읽기가 뒤늦게 가져온 목록은 그린다. 그리다 예외가 나면 알린다 (읽기 실패가 아니다)
+  const late = reads.read()
+  reads.draw('fresh2')
+  broken = 'late'
+  io.calls[4].ok('late')
+  await ends(late)
+  assert.equal(log.at(-1), 'failed draw')
+  assert.equal(timers.size, 1)
+})
+
+test('목록 읽기: 그리지 않고 건너뛴 옛 목록(use 가 false 를 돌려줌)은 제대로 온 것으로 치지 않는다. 맞춰 둔 다시 읽기를 버리지 않는다', async () => {
+  const timers = new Map<number, { run: () => void; ms: number }>()
+  let ids = 0
+  const clock = { set: (run: () => void, ms: number) => { timers.set(++ids, { run, ms }); return ids }, clear: (id: unknown) => void timers.delete(id as number) }
+  const ring = () => {
+    const [id, timer] = [...timers][0]
+    timers.delete(id)
+    timer.run()
+  }
+  const io = manual<string>()
+  const log: string[] = []
+  let broken = ''
+  /** 패널의 apply 처럼: 이미 더 새 목록을 받았으면(rev 가 낮다) 그리지 않고 false */
+  const reads = retryRead(io.call, (v) => {
+    if (v.startsWith('old')) return false
+    if (v === broken) throw new Error('draw')
+    log.push(`use ${v}`)
+    return true
+  }, (e) => log.push(`failed ${(e as Error).message}`), 3000, clock)
+  // 읽는 중에 알림으로 온 더 새 목록을 그리다 예외가 났다 → 알리고 3초 뒤 다시 읽기를 맞춘다
+  const [a, b] = [reads.read(), reads.read()]
+  broken = 'pushed'
+  reads.draw('pushed')
+  assert.deepEqual(log, ['failed draw'])
+  assert.equal(timers.size, 1)
+  // 그 뒤에 온 읽기의 응답은 더 옛 목록이라 그리지 않는다 → 맞춰 둔 다시 읽기는 그대로 남는다 (화면은 아직 못 그린 채다)
+  io.calls[1].ok('old 2')
+  await ends(b)
+  assert.deepEqual(log, ['failed draw'])
+  assert.equal(timers.size, 1)
+  // 제대로 온 것이 아니므로, 그보다 먼저 시작한 읽기가 뒤늦게 실패하면 알린다
+  io.calls[0].fail()
+  await ends(a)
+  assert.deepEqual(log, ['failed draw', 'failed x'])
+  assert.equal(timers.size, 1)
+  // 때가 되면 다시 읽어 그린다
+  broken = ''
+  ring()
+  io.calls[2].ok('new')
+  await tick()
+  assert.deepEqual(log, ['failed draw', 'failed x', 'use new'])
+  assert.equal(timers.size, 0)
+  assert.equal(io.calls.length, 3)
+})
+
+test('목록 읽기: 맞춰 둔 다시 읽기는 실패가 이어져도 미루지 않는다 (1초마다 실패하는 알림이 와도 3초에 한 번은 다시 읽는다. 그보다 자주 읽지도 않는다)', async () => {
+  // 가짜 시계: 시간을 앞으로 보내면 때가 된 것이 울린다
+  let now = 0
+  let ids = 0
+  const timers = new Map<number, { run: () => void; at: number }>()
+  const clock = { set: (run: () => void, ms: number) => { timers.set(++ids, { run, at: now + ms }); return ids }, clear: (id: unknown) => void timers.delete(id as number) }
+  const advance = (ms: number) => {
+    now += ms
+    for (const [id, timer] of [...timers]) {
+      if (timer.at > now) continue
+      timers.delete(id)
+      timer.run()
+    }
+  }
+  const io = manual<string>()
+  const log: string[] = []
+  const reads = retryRead(io.call, () => { throw new Error('draw') }, (e) => log.push(`failed ${(e as Error).message}`), 3000, clock)
+  const readAt: number[] = []
+  reads.draw('bad') // 0초: 알림으로 온 목록을 그리다 예외
+  for (let second = 1; second <= 10; second++) {
+    advance(1000)
+    // 다시 읽기가 시작됐으면 그 응답도 그리다 실패한다
+    while (readAt.length < io.calls.length) {
+      readAt.push(now)
+      io.calls[readAt.length - 1].ok('bad')
+      await tick()
+    }
+    reads.draw('bad') // 1초마다 또 실패하는 알림
+    assert.ok(timers.size <= 1) // 기다리는 다시 읽기는 늘 하나다
+  }
+  assert.deepEqual(readAt, [3000, 6000, 9000])
+  assert.equal(log.length, 14) // 알림 11번 + 다시 읽은 것 3번 모두 알렸다
+  // 울린 뒤에는 자리가 빈다: 제대로 그려지면 남은 것을 버리고 더 읽지 않는다
+  reads.applied()
+  assert.equal(timers.size, 0)
+  advance(10_000)
+  assert.equal(io.calls.length, 3)
+})
+
+test('목록 읽기: 받아 둔 목록을 나중에 그리는 길(guard)도 같다. 그리다 예외가 나면 알리고 다시 읽고, 실제로 그린 때에만 제대로 온 것으로 친다', async () => {
+  const timers = new Map<number, { run: () => void; ms: number }>()
+  let ids = 0
+  const clock = { set: (run: () => void, ms: number) => { timers.set(++ids, { run, ms }); return ids }, clear: (id: unknown) => void timers.delete(id as number) }
+  const io = manual<string>()
+  const log: string[] = []
+  const reads = retryRead(io.call, (v) => log.push(`use ${v}`), (e) => log.push(`failed ${(e as Error).message}`), 3000, clock)
+  // 그리다 예외가 났다 → 읽기에서 온 목록과 똑같이 알리고 3초 뒤 다시 읽기를 맞춘다
+  reads.guard(() => { throw new Error('first draw') })
+  assert.deepEqual(log, ['failed first draw'])
+  assert.deepEqual([...timers.values()].map((t) => t.ms), [3000])
+  // 아직 그릴 목록이 없어 그리지 않았다(false) → 맞춰 둔 다시 읽기를 버리지 않는다
+  reads.guard(() => false)
+  assert.equal(timers.size, 1)
+  // 그렸다 → 맞춰 둔 다시 읽기를 버린다
+  reads.guard(() => true)
+  assert.equal(timers.size, 0)
+  // 그 전에 시작한 읽기가 뒤늦게 실패해도 알리지 않는다 (제대로 그린 목록 위에 옛 오류가 뜨지 않게)
+  const slow = reads.read()
+  reads.guard(() => true)
+  io.calls[0].fail()
+  await ends(slow)
+  assert.deepEqual(log, ['failed first draw'])
+  assert.equal(timers.size, 0)
+})
+
 test('첫 화면: 목록 모양 읽기를 기다리되, 늦거나 실패해도 상한 안에 그린다', async () => {
   const io = manual<void>()
   let drawn = 0

@@ -81,43 +81,71 @@ export function latestRead(read: () => Promise<unknown>, use: (v: unknown) => vo
 }
 
 /** 읽어서 쓴다(use). 못 읽으면 알리고(failed) ms 뒤에 저절로 다시 읽는다, 읽힐 때까지. 패널에 새로 고침 버튼이 없어서 쓴다 (0.24 까지는 못 읽으면 버튼을 눌러야 했다).
- *  기다리는 다시 읽기는 늘 하나다: 그 사이 다른 까닭으로 또 읽으면 기다리던 것은 버린다. 받은 것을 쓰다가 난 오류도 못 읽은 것으로 친다.
- *  applied: 목록이 제대로 그려졌다고 알린다 (이 읽기가 성공했을 때는 스스로 부르고, 다른 길로 온 목록을 그린 쪽도 부른다).
- *  그러면 기다리던 다시 읽기를 버리고, 그 전에 시작한 읽기가 뒤늦게 실패해도 알리지 않는다: 방금 그린 목록 위에 오류가 다시 뜨지 않는다.
+ *  기다리는 다시 읽기는 늘 하나다. 이미 맞춰 둔 것이 있으면 또 실패해도 미루지 않고 그대로 둔다 (실패가 이어져도 ms 안에 읽는다. ms 에 하나를 넘지도 않는다).
+ *  맞춰 둔 것은 울려서 읽기 시작할 때, 다른 까닭으로 읽기 시작할 때, 목록이 제대로 그려졌을 때에만 비운다.
+ *  use 가 false 를 돌려주면 그리지 않고 건너뛴 것이다 (이미 더 새 목록을 받았다): 제대로 온 것으로 치지 않는다 → 맞춰 둔 다시 읽기를 버리지 않는다.
+ *  applied: 목록이 제대로 그려졌다고 알린다 (받은 것을 다 쓴 뒤에 스스로 부른다).
+ *  그러면 기다리던 다시 읽기를 버리고, 그 전에 시작한 읽기가 뒤늦게 '읽다가' 실패해도 알리지 않는다: 방금 그린 목록 위에 옛 오류가 다시 뜨지 않는다.
+ *  draw: 받은 것을 쓴다. 다른 길(워커의 알림)로 온 것도 이것으로 쓴다. 쓰다가 난 예외는 읽기 실패와 다르다:
+ *  화면이 옛 목록에 멈춘 것이므로, 그 읽기가 시작된 뒤에 다른 목록이 그려졌어도 늘 알리고 다시 읽는다.
+ *  guard: 받아 둔 것을 나중에 그리는 일(paint)을 같은 길로 감싼다. false 를 돌려주면 그리지 않은 것, 예외가 나면 알리고 다시 읽는다.
  *  clock 은 시험에서 가짜 시계를 넣는 자리다 */
 export function retryRead<T>(
   read: () => Promise<T>,
-  use: (v: T) => void,
+  use: (v: T) => unknown,
   failed: (e: unknown) => void,
   ms: number,
   clock: { set(run: () => void, ms: number): unknown; clear(id: unknown): void } = {
     set: (run, wait) => setTimeout(run, wait),
     clear: (id) => clearTimeout(id as ReturnType<typeof setTimeout>)
   }
-): { read: () => Promise<void>; applied: () => void } {
-  let waiting: unknown
+): { read: () => Promise<void>; applied: () => void; draw: (v: T) => void; guard: (paint: () => unknown) => void } {
+  /** 맞춰 둔 다시 읽기. 없으면 null */
+  let waiting: { id: unknown } | null = null
   /** 시작한 읽기의 수 (= 가장 최근 읽기의 번호) */
   let started = 0
-  /** 이 번호까지의 읽기는 실패해도 알리지 않는다: 그 읽기들이 시작된 뒤에 목록이 제대로 그려졌다 */
+  /** 이 번호까지의 읽기는 읽다가 실패해도 알리지 않는다: 그 읽기들이 시작된 뒤에 목록이 제대로 그려졌다 */
   let settled = 0
+  const cancel = (): void => {
+    if (!waiting) return
+    clock.clear(waiting.id)
+    waiting = null
+  }
   const applied = (): void => {
     settled = started
-    clock.clear(waiting)
+    cancel()
   }
-  const run = async (): Promise<void> => {
-    const mine = ++started
-    clock.clear(waiting)
-    try {
-      use(await read())
-      applied()
-    } catch (e) {
-      if (mine <= settled) return
-      failed(e)
-      clock.clear(waiting) // 겹친 읽기가 먼저 맞춰 둔 것
-      waiting = clock.set(() => void run(), ms)
+  /** 알리고, ms 뒤 다시 읽기를 하나 맞춘다. 이미 맞춰 둔 것이 있으면 그대로 둔다 (미루지 않는다) */
+  const retry = (e: unknown): void => {
+    failed(e)
+    waiting ??= {
+      id: clock.set(() => {
+        waiting = null
+        void run()
+      }, ms)
     }
   }
-  return { read: run, applied }
+  const guard = (paint: () => unknown): void => {
+    try {
+      if (paint() !== false) applied()
+    } catch (e) {
+      retry(e)
+    }
+  }
+  const draw = (v: T): void => guard(() => use(v))
+  const run = async (): Promise<void> => {
+    const mine = ++started
+    cancel() // 지금 읽는다: 맞춰 둔 것은 필요 없다 (이 읽기가 실패하면 그때 다시 맞춘다)
+    let v: T
+    try {
+      v = await read()
+    } catch (e) {
+      if (mine > settled) retry(e)
+      return
+    }
+    draw(v)
+  }
+  return { read: run, applied, draw, guard }
 }
 
 /** 약속이 끝나거나(실패 포함) ms 가 지날 때까지 기다린다 */
