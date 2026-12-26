@@ -605,6 +605,16 @@ test('완료 모두 확인: 그림과 긴·짧은 글자, 이름과 개수가 �
   assert.match(rule('.sec'), /white-space:nowrap/)
 })
 
+test('모서리: 바깥 8px·안쪽 5px 두 값만 쓴다. 동그란 것(점·상태 표시·내 그림·색 고르기·×)과 켜고 끄는 스위치는 그대로', () => {
+  assert.match(STYLE, /:root \{\s*--r:8px; --r-in:5px;/)
+  const odd = [...STYLE.matchAll(/([^{}]+)\{([^{}]*)\}/g)].flatMap(([, sel, body]) =>
+    [...body.matchAll(/border-radius:([^;]+)/g)].map((x) => `${sel.trim()} ${x[1].trim()}`))
+    .filter((x) => !/ (50%|0|var\(--r\)|var\(--r-in\)|var\(--r-in\) 0 0 var\(--r-in\)|0 var\(--r-in\) var\(--r-in\) 0)$/.test(x))
+  assert.deepEqual(odd, ['#set .sw 9px'])
+  for (const outer of ['.chip', '#tabs', '#set', '.upd']) assert.match(rule(outer), /border-radius:var\(--r\)/, outer)
+  for (const inner of ['.tab', '.gc > span', '.ok', '.pv', '.cl-open', '#bar button']) assert.match(rule(inner), /border-radius:var\(--r-in\)/, inner)
+})
+
 test('완료 모두 확인의 설명: 아래에 자리가 없으면 위에, 둘 다 없으면 넓은 쪽에 띄운다', () => {
   // (줄의 위, 줄의 아래, 설명 높이, 보이는 높이). 줄과 설명 사이는 4px
   assert.equal(tipAbove(100, 123, 25, 360), false) // 넉넉하면 지금처럼 아래
