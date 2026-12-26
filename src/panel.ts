@@ -156,7 +156,6 @@ html.dark #set .vsw { background:var(--sw-d); box-shadow:inset 0 0 0 1px rgba(25
 #set .num { flex:none; display:flex; align-items:center; gap:3px; font-size:11px; color:var(--muted); }
 #set .num button { width:20px; height:20px; padding:0; border-radius:6px; line-height:19px; font-size:13px; color:var(--bar-fg); }
 #set .num output { min-width:22px; padding:2px 4px; border-radius:6px; text-align:center; font-size:12px; font-weight:600; color:var(--tab-on-fg); background:var(--tab-on); box-shadow:var(--tab-on-shadow); }
-#bar #starBtn { margin-right:auto; }
 #charErr, #charBusy { font-size:11px; margin-top:6px; white-space:pre-line; } #charErr { color:var(--orca-destructive, #e03131); } #charBusy { color:var(--muted); } #charErr:empty, #charBusy:empty { display:none; }
 .sec-foot { display:flex; justify-content:flex-end; margin-top:6px; }
 /* 제목 칸(48px)이 들어갈 자리가 없으면(좁은 패널 + 큰 캐릭터) 상태 글자와 버튼이 아래 줄 오른쪽으로 내려간다 (제목이 사라지지 않게) */
@@ -207,8 +206,13 @@ html.dark #set .vsw { background:var(--sw-d); box-shadow:inset 0 0 0 1px rgba(25
 @media (hover: none) { .rm { opacity:1; } }
 .empty { padding:18px 8px; text-align:center; color:var(--orca-muted-foreground, #868e96); line-height:1.6; }
 /* 폴더로 묶은 목록 (src/groups.ts): 칸 제목, 묶음 머리 줄(버튼), 들여 쓴 칩. 줄은 모두 #list 의 바로 아래 자식이다 */
-.sec { display:flex; align-items:center; gap:6px; padding:4px 4px 0; font-size:11px; color:var(--muted); }
-#foldAll { all:unset; margin-left:auto; padding:2px 6px; border-radius:6px; cursor:pointer; white-space:nowrap; } #foldAll:hover { background:var(--tab-hover); }
+.sec { position:relative; display:flex; align-items:center; gap:6px; padding:4px 4px 0; font-size:11px; color:var(--muted); white-space:nowrap; }
+.sec > span { margin-right:auto; }
+.sec button { all:unset; padding:2px 6px; border-radius:6px; cursor:pointer; } .sec button:hover { background:var(--tab-hover); }
+/* ✓✓ 완료 모두 확인: 한 줄에 안 들어가면 짧은 글자(.short), 그래도 안 되면 그림만(.icon) 남긴다. 패널이 재어 고른다 (fitTitles) */
+#dismissAll { display:inline-flex; align-items:center; gap:3px; color:var(--done-fg); font-weight:600; }
+#dismissAll svg { width:13px; height:13px; }
+.sec:not(.short) .short, .sec.short .full, .sec.icon .full { display:none; }
 /* 묶음 머리 줄: 폴더 그림 + 이름 + 상태 알약. 높이는 폴더(23px)와 위아래 여백이 정하고(27px) 캐릭터 크기 설정을 따르지 않는다 (목록이 다시 길어지지 않게).
    접힌 묶음이 이어지면 줄 사이를 3px 로 좁힌다 (#list 의 gap 6px 에서 3px 를 뺀다) */
 .gh { all:unset; position:relative; box-sizing:border-box; width:100%; display:flex; align-items:center; gap:7px; padding:2px 8px 2px 5px; border-radius:8px; cursor:pointer; }
@@ -217,7 +221,7 @@ html.dark #set .vsw { background:var(--sw-d); box-shadow:inset 0 0 0 1px rgba(25
    알약의 오른쪽 끝까지. 앞에 다른 묶음 줄이나 펼친 묶음의 칩이 있을 때만 긋고(칸 제목 바로 아래의 첫 줄 위에는 없다), 줄 높이와 줄 사이는 그대로다 */
 .gh + .gh::before, .kid + .gh::before { content:''; position:absolute; left:38px; right:8px; top:-2px; height:1px; background:var(--chip-border); pointer-events:none; }
 .kid + .gh::before { top:-3px; }
-.gh:hover { background:var(--tab-hover); } .gh:focus-visible, #foldAll:focus-visible { outline:2px solid var(--orca-ring, #4263EB); outline-offset:-1px; }
+.gh:hover { background:var(--tab-hover); } .gh:focus-visible, .sec button:focus-visible { outline:2px solid var(--orca-ring, #4263EB); outline-offset:-1px; }
 /* 폴더 (src/groups.ts 의 folderHtml): 뒷판(.bk) 위에 그림(.fa), 그 위에 앞판(.fr). 접기 화살표를 대신한다:
    펼치면 앞판이 앞으로 열리고 그림이 조금 올라온다. 틀은 늘 같고 사이의 그림만 바뀐다 */
 .fo { flex:none; position:relative; width:26px; height:23px; }
@@ -258,17 +262,16 @@ html.dark #set .vsw { background:var(--sw-d); box-shadow:inset 0 0 0 1px rgba(25
    자리가 있으면 이름은 제 길이까지 늘어나고 줄은 하나다 */
 .kid .sub { flex-wrap:wrap; } .kid .ws { flex:1 1 3em; max-width:max-content; } .kid .rest { flex:0 1 auto; white-space:normal; }
 @media (max-width: 240px) { .kid { margin-left:2px; padding-left:6px; } } /* 아주 좁으면 덜 들여 쓴다 (큰 캐릭터 + 긴 상태 글자가 넘치지 않게) */
-/* 맨 위 바 (⚙·의견·별·✓✓ 완료 전체 읽음 처리): 바로 아래 탭 바와 같은 둥근 회색 바이고, 버튼은 그림뿐이다. 0.23 까지는 패널 맨 아래에 있었다 (뼈대는 src/chips.ts 의 shellHtml).
-   바·업데이트 소식·탭 바 사이의 간격은 6px 로 같다 */
-#bar { position:relative; display:flex; flex-wrap:wrap; align-items:center; justify-content:flex-end; gap:2px; margin-bottom:6px; padding:3px; border-radius:14px; background:var(--bar); }
+/* 맨 위 바 (⚙·의견·별): 배경 없이 그림 버튼만 왼쪽에 두고 탭 바에 붙인다. 0.23 까지는 패널 맨 아래에 있었다 (뼈대는 src/chips.ts 의 shellHtml) */
+#bar { position:relative; display:flex; align-items:center; gap:2px; margin-bottom:2px; padding:0 1px; }
 #bar button { all:unset; box-sizing:border-box; display:inline-flex; white-space:nowrap; align-items:center; justify-content:center; height:24px; line-height:1; cursor:pointer; padding:0 6px; border-radius:11px; color:var(--bar-fg); font-size:11px; } /* 너비 26px (눌러지는 곳 24px 이상) */
 #bar button svg { display:block; }
 #bar button:hover { background:var(--tab-hover); }
 #bar button:focus-visible { outline:2px solid var(--orca-ring, #4263EB); }
 /* 아이콘 설명 (버튼의 data-tip): 커서를 올리거나 키보드 초점이 오면 기다리지 않고 바로 뜬다. 바 아래쪽에, 업데이트 소식·탭·목록 위에 겹쳐 그린다.
-   버튼이 아니라 바를 기준으로 놓아 좁은 패널에서도 밖으로 나가지 않는다: 왼쪽 아이콘들은 바의 왼쪽 끝, ✓✓ 는 오른쪽 끝에 맞추고, 바보다 길면 줄을 바꾼다 */
-#bar button:hover::after, #bar button:focus-visible::after { content:attr(data-tip); position:absolute; z-index:2; top:calc(100% + 4px); left:0; max-width:100%; box-sizing:border-box; padding:5px 9px; border-radius:8px; background:var(--chip-fg); color:var(--orca-background); font-size:11px; line-height:1.35; white-space:normal; pointer-events:none; }
-#bar #dismissAll::after { left:auto; right:0; }
+   버튼이 아니라 줄을 기준으로 놓아 좁은 패널에서도 밖으로 나가지 않는다: 바의 아이콘은 바의 왼쪽 끝, 목록 제목 줄의 ✓✓ 는 그 줄의 오른쪽 끝에 맞추고, 줄보다 길면 줄을 바꾼다 */
+#bar button:hover::after, #bar button:focus-visible::after, #dismissAll:hover::after, #dismissAll:focus-visible::after { content:attr(data-tip); position:absolute; z-index:2; top:calc(100% + 4px); left:0; max-width:100%; box-sizing:border-box; padding:5px 9px; border-radius:8px; background:var(--chip-fg); color:var(--orca-background); font-size:11px; line-height:1.35; white-space:normal; pointer-events:none; }
+#list #dismissAll::after { left:auto; right:0; font-weight:400; }
 /* 커서가 한 버튼 위에 있으면 키보드 초점이 있는 다른 버튼의 설명은 숨긴다 (같은 자리에 두 개가 겹쳐 뜨지 않게) */
 #bar:has(button:hover) button:focus-visible:not(:hover)::after { content:none; }
 /* 설정 화면에서 마우스로 돌아온 직후에는 ⚙ 의 커서 설명을 쉰다 (restGearTip). 키보드 초점의 설명은 그대로 뜬다 */
@@ -474,6 +477,17 @@ function fitHeads(): void {
       return nameFits(glyphs.width, box.width, glyphs.right, line.right)
     }
   )
+  fitTitles()
+}
+/** 제목 줄이 한 줄에 들어가게 '완료 모두 확인'의 글자를 고른다: 긴 글자 → 짧은 글자 → 그림만 */
+function fitTitles(): void {
+  for (const row of $('list').querySelectorAll<HTMLElement>('.sec:has(#dismissAll)')) {
+    for (const level of ['full', 'short', 'icon']) {
+      for (const name of ['short', 'icon']) row.classList.toggle(name, name === level)
+      const end = row.getBoundingClientRect().right - parseFloat(getComputedStyle(row).paddingRight)
+      if ((row.lastElementChild as HTMLElement).getBoundingClientRect().right <= end + 0.5) break
+    }
+  }
 }
 // 패널 너비가 바뀌면 다시 잰다 (높이만 바뀐 것은 목록을 그릴 때 이미 쟀다). 탭 줄처럼 관찰 알림 밖(다음 프레임)에서 클래스를 바꾼다
 let listWidth = -1
@@ -547,19 +561,10 @@ function render(): void {
   }
   if (loaded) setHtml($('upd'), update ? updateHtml(update, lang) : '')
   if (loaded) setHtml($('closed'), closedHtml(closed, closedOpen, Date.now(), lang, { opening: reopening, failed: reopenFailed }))
-  // ✓✓ 완료 전체 읽음 처리: 완료가 없으면 숨긴다. 설명은 몇 개를 어디로 옮기는지 (멈춤은 옮기지 않는다). 화면의 설명(data-tip)과 화면 낭독기의 설명을 함께 바꾼다
-  const all = $('dismissAll')
-  const tip = m.markAllSeenTip(counts.done)
-  // 그 버튼에 초점이 있는 채로 숨으면 (Enter 로 완료를 모두 옮겼을 때) 초점이 BODY 로 빠진다 → 탭 줄로 옮긴다. 초점이 다른 데 있으면 건드리지 않는다
-  const leaving = !counts.done && document.activeElement === all
-  all.style.display = counts.done ? '' : 'none'
-  if (leaving) focusTab()
-  if (all.dataset.tip !== tip) {
-    all.dataset.tip = tip
-    all.setAttribute('aria-description', tip)
-  }
   rowsShown = rows
   if (focusSel) document.querySelector<HTMLElement>(focusSel)?.focus()
+  // ✓✓ 완료 모두 확인에 초점이 있는 채로 버튼이 사라지면 (Enter 로 완료를 모두 옮겼을 때) 초점이 BODY 로 빠진다 → 탭 줄로
+  if (active?.id === 'dismissAll' && !document.getElementById('dismissAll')) focusTab()
   // 초점이 있던 머리 줄이 다른 폴더로 합쳐졌으면 그 세션이 들어간 새 머리 줄로
   if (headFocus !== undefined && !has('fold', headFocus)) movedHeads(headFocus, was, rows).map((k) => has('fold', k)).find(Boolean)?.focus()
   // 칩·✓·× 는 사라졌을 수 있다 (묶음이 접혔거나 확인함으로 감) → 그다음 가까운 곳 (키보드 자리를 잃지 않게)

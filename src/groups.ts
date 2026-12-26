@@ -1,7 +1,7 @@
 // 목록 묶기: '내 차례'(승인·멈춤)를 늘 펼쳐 두고, 나머지 세션은 프로젝트별 폴더로 접어 둔다 (프로젝트가 없으면 워크스페이스별).
 // 순수 함수 (DOM 을 쓰지 않아 Node 테스트가 된다). 화면에 넣는 일과 저장은 panel.ts 가 한다.
 import { DAM, type Art } from './characters'
-import { chipHtml, esc, listItems } from './chips'
+import { chipHtml, esc, ICON_CHECKS, listItems } from './chips'
 import { t, type Lang } from './i18n'
 import { categoryOf, countByCategory, isBackground, matches, type Category, type Counts, type Kind, type Row } from './sessions'
 
@@ -336,28 +336,46 @@ export function movedHeads(key: string, was: readonly Row[], now: readonly Row[]
   return [...new Set(now.filter((r) => keys.has(r.key)).map(groupKey))].filter((k) => k !== key)
 }
 
+/** 목록의 제목 줄: 왼쪽에 제목과 개수, 오른쪽에 버튼들 */
+const titleHtml = (title: string, n: number, buttons = ''): string =>
+  `<div class="sec"><span role="heading" aria-level="2">${esc(title)} <b>${n}</b></span>${buttons}</div>`
+
+/** ✓✓ 완료 모두 확인: 보이는 것만이 아니라 완료 전체를 확인함으로 옮긴다 (멈춤은 그대로). 완료가 없으면 ''.
+ *  글자는 두 길이를 함께 두고, 줄에 들어가는 쪽을 패널이 재어 고른다 (panel.ts 의 fitTitles) */
+function checkAllHtml(done: number, lang: Lang): string {
+  if (!done) return ''
+  const m = t(lang)
+  const tip = esc(m.markAllSeenTip(done))
+  return `<button id="dismissAll" type="button" aria-label="${esc(m.markAllSeen)}" aria-description="${tip}" data-tip="${tip}">${ICON_CHECKS}` +
+    `<span class="full">${esc(m.markAllSeen)}</span><span class="short">${esc(m.markAllSeenShort)}</span></button>`
+}
+
 /** 목록에 그릴 줄들. 묶는 것은 '전체' 탭의 묶기 모양뿐이고, 그 밖에는 listItems 그대로.
  *  folder: 묶음 머리 줄의 폴더에 넣을 그림 (상태마다. 패널이 folderArtOf 로 고른다) */
 export function listEntries(
   sorted: readonly Row[], counts: Counts, filter: Category, now: number, art: Art, lang: Lang,
   layout: ListLayout, folds: Folds, order: readonly Kind[], folder: Art = DAM_FOLDER
 ): Entry[] {
+  const m = t(lang)
   if (layout === 'flat' || filter !== 'all' || !sorted.length) {
     const shown = sorted.filter((r) => matches(r, filter))
-    return listItems(sorted, counts, filter, now, art, lang).map((html, i) => ({ key: shown[i] ? `chip:${shown[i].key}` : 'empty', html }))
+    const items = listItems(sorted, counts, filter, now, art, lang).map((html, i) => ({ key: shown[i] ? `chip:${shown[i].key}` : 'empty', html }))
+    // '완료 모두 확인'을 둘 제목 줄은 전체(한 목록)와 완료 탭에만 있다
+    if (!shown.length || (filter !== 'all' && filter !== 'done')) return items
+    return [{ key: 'title', html: titleHtml(m.tab[filter], counts[filter], checkAllHtml(counts.done, lang)) }, ...items]
   }
-  const m = t(lang)
   const { turn, groups } = groupRows(sorted, folds)
   const out: Entry[] = []
   if (turn.length) {
-    out.push({ key: 'turn', html: `<div class="sec"><span role="heading" aria-level="2">${esc(m.myTurn)} <b>${turn.length}</b></span></div>` })
+    out.push({ key: 'turn', html: titleHtml(m.myTurn, turn.length) })
     for (const r of turn) out.push({ key: `chip:${r.key}`, html: chipHtml(r, now, art, lang) })
   }
   if (groups.length) {
     out.push({
       key: 'groups',
-      html: `<div class="sec"><span role="heading" aria-level="2">${esc(m.groupsTitle)} <b>${groups.length}</b></span>` +
-        `<button id="foldAll" type="button">${esc(anyOpen(groups) ? m.foldAll : m.unfoldAll)}</button></div>`
+      // 완료는 내 차례로 빠지지 않으므로, 완료가 있으면 이 줄도 꼭 있다
+      html: titleHtml(m.groupsTitle, groups.length, checkAllHtml(counts.done, lang) +
+        `<button id="foldAll" type="button">${esc(anyOpen(groups) ? m.foldAll : m.unfoldAll)}</button>`)
     })
     for (const g of groups) {
       const name = groupName(g.rows, m.currentWorkspace)

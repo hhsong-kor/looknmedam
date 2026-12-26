@@ -282,8 +282,11 @@ test('알림 종류: 멈춤으로 끝나면 완료 대신 멈춤. 처음 보는 
   assert.equal(sessions.notifyKind('working', 'waiting', true), 'waiting')
 })
 
-test('완료 전체 읽음 처리: 버튼 이름은 하는 일을, 설명은 몇 개를 어디로 옮기는지 알려 준다', () => {
-  assert.equal(t('ko').markAllSeen, '완료 전체 읽음 처리') // 버튼은 ✓✓ 그림이고, 이 이름은 화면 낭독기가 읽는다
+test('완료 모두 확인: 버튼 이름은 하는 일을, 설명은 몇 개를 어디로 옮기는지 알려 준다', () => {
+  assert.equal(t('ko').markAllSeen, '완료 모두 확인')
+  assert.equal(t('ko').markAllSeenShort, '모두 확인')
+  // 짧은 글자도 이름의 일부다 (보이는 글자로 부르는 음성 제어가 버튼을 찾게)
+  for (const lang of Object.keys(MESSAGES) as Lang[]) assert.ok(t(lang).markAllSeen.includes(t(lang).markAllSeenShort) && t(lang).markAllSeenShort.length < t(lang).markAllSeen.length, lang)
   for (const lang of Object.keys(MESSAGES) as Lang[]) assert.ok(!/[✓↻]/.test(t(lang).markAllSeen), lang)
   assert.equal(t('ko').markAllSeenTip(3), '완료 3개를 모두 확인함으로 옮겨요')
   assert.equal(t('en').markAllSeenTip(3), 'Move all 3 done sessions to Seen')
@@ -494,7 +497,7 @@ test('placeOf: 프로젝트가 워크스페이스 이름과 다를 때만 "프�
   assert.equal(sessions.placeOf({ workspaceName: '', project: 'g2t' }, '현재'), 'g2t › 현재')
 })
 
-// ── 패널 뼈대 (0.24): 바(⚙·의견·별·✓✓)가 분류 탭 위, 패널의 맨 위에 있다. 바에는 아이콘만 있다 ──────────────────
+// ── 패널 뼈대 (0.24): 바(⚙·의견·별)가 분류 탭 위, 패널의 맨 위에 있다. 바에는 아이콘만 있다 ──────────────────
 const PANEL_SRC: string = readFileSync(new URL('./panel.ts', import.meta.url), 'utf8')
 const LANGS = Object.keys(MESSAGES) as Lang[]
 /** 바 안의 버튼들 (HTML 조각) */
@@ -511,12 +514,12 @@ test('패널 뼈대: 바 → 업데이트 소식 → 탭 → 목록 → 최근�
     const order = ['bar', 'upd', 'tabs', 'err', 'list', 'closed'].map(at)
     assert.ok(order.every((v, i) => v >= 0 && (i === 0 || order[i - 1] < v)), `${lang} ${order}`)
     assert.equal(at('bar'), 0, lang) // 패널의 맨 위
-    // 바 안의 순서: ⚙ · 의견 · 별 · ✓✓ 완료 전체 읽음 처리. 새로 고침은 없다 (목록은 저절로 바뀌고, 못 읽으면 저절로 다시 읽는다)
+    // 바 안의 순서: ⚙ · 의견 · 별 (✓✓ 완료 모두 확인은 목록 제목 줄에 있다). 새로 고침은 없다 (목록은 저절로 바뀌고, 못 읽으면 저절로 다시 읽는다)
     const bar = html.slice(0, at('upd'))
     const buttons = [...bar.matchAll(/<button id="(\w+)"/g)].map((x) => x[1])
-    assert.deepEqual(buttons, ['setBtn', 'reportBtn', 'starBtn', 'dismissAll'], lang)
+    assert.deepEqual(buttons, ['setBtn', 'reportBtn', 'starBtn'], lang)
     // 누르는 곳은 모두 바 안에 있고 (탭·목록은 나중에 그린다), 순서를 바꾸는 tabindex 는 없다
-    assert.equal((html.match(/<button/g) ?? []).length, 4, lang)
+    assert.equal((html.match(/<button/g) ?? []).length, 3, lang)
     assert.ok(!html.includes('tabindex'), lang)
     const m = t(lang)
     assert.ok(bar.includes(`<button id="setBtn" type="button" aria-expanded="false" aria-controls="set" aria-label="${esc(m.settings)}" `), lang)
@@ -532,7 +535,7 @@ test('바에는 아이콘만 둔다: 버튼마다 그림 하나, 짧은 이름(a
   for (const lang of LANGS) {
     const m = t(lang)
     const buttons = barButtons(lang)
-    assert.equal(buttons.length, 4, lang)
+    assert.equal(buttons.length, 3, lang)
     for (const b of buttons) {
       // 글자는 없고 그림만 (그림은 화면 낭독기에 숨긴다)
       assert.match(b, /^<button id="\w+" type="button"[^>]*><svg [^>]*aria-hidden="true">(?:<(?:path|circle) [^>]*\/>)+<\/svg><\/button>$/, `${lang} ${b}`)
@@ -541,11 +544,9 @@ test('바에는 아이콘만 둔다: 버튼마다 그림 하나, 짧은 이름(a
       // 화면 낭독기에는 설명도 간다 (화면의 설명은 CSS 가 그려서 읽히지 않는다)
       assert.equal(attr(b, 'aria-description'), attr(b, 'data-tip'), `${lang} ${b}`)
     }
-    const [set, report, star, all] = buttons
-    assert.deepEqual([set, report, star, all].map((b) => attr(b, 'aria-label')), [m.settings, m.feedback, m.star, m.markAllSeen].map(esc), lang)
+    const [set, report, star] = buttons
+    assert.deepEqual([set, report, star].map((b) => attr(b, 'aria-label')), [m.settings, m.feedback, m.star].map(esc), lang)
     assert.deepEqual([set, report, star].map((b) => attr(b, 'data-tip')), [m.settingsTip, m.feedbackTip, m.starTip].map(esc), lang)
-    // ✓✓ 의 설명은 개수가 들어가서 패널이 그릴 때마다 넣는다. 그 전에는 이름을 둔다
-    assert.equal(attr(all, 'data-tip'), esc(m.markAllSeen), lang)
     // 설명은 이름보다 길다: 이름만 되풀이하지 않고 무엇을 하는지 알려 준다
     for (const [name, tip] of [[m.settings, m.settingsTip], [m.feedback, m.feedbackTip], [m.star, m.starTip], [m.markAllSeen, m.markAllSeenTip(3)]]) {
       assert.ok(tip !== name && tip.length > name.length, `${lang}: ${tip}`)
@@ -587,7 +588,7 @@ test('바의 설명은 기다림 없이 바 아래에 뜨고, 업데이트 소�
   const style: string = PANEL_SRC.slice(PANEL_SRC.indexOf('const STYLE = `')).split('`')[1].replace(/\/\*[\s\S]*?\*\//g, '')
   const rule = (sel: string) => new RegExp(`(?:^|[}\\n])\\s*${sel.replace(/[.*+?^$()[\]{}|\\]/g, '\\$&')} \\{([^}]*)\\}`).exec(style)?.[1] ?? ''
   // 커서를 올리거나 키보드 초점이 오면 바로 (CSS 만으로 그려서 기다림이 없다)
-  const tip = rule('#bar button:hover::after, #bar button:focus-visible::after')
+  const tip = rule('#bar button:hover::after, #bar button:focus-visible::after, #dismissAll:hover::after, #dismissAll:focus-visible::after')
   assert.match(tip, /content:attr\(data-tip\)/)
   assert.ok(!/transition|animation/.test(tip), tip)
   // 바가 기준이다: 바 아래쪽에, 왼쪽 끝에 맞춰, 바보다 넓지 않게. 길면 줄을 바꾼다 (잘리지 않게)
@@ -599,8 +600,9 @@ test('바의 설명은 기다림 없이 바 아래에 뜨고, 업데이트 소�
   assert.match(tip, /box-sizing:border-box/)
   assert.match(tip, /white-space:normal/)
   assert.ok(!/overflow|text-overflow/.test(tip), tip)
-  // 오른쪽 끝의 ✓✓ 는 오른쪽 끝에 맞춘다
-  assert.match(rule('#bar #dismissAll::after'), /left:auto; right:0/)
+  // 목록 제목 줄의 ✓✓ 는 그 줄이 기준이고, 오른쪽 끝에 맞춘다
+  assert.match(rule('.sec'), /position:relative/)
+  assert.match(rule('#list #dismissAll::after'), /left:auto; right:0/)
   // 아래의 칩·폴더(position:relative)보다 위에 그린다. 누름은 가로채지 않는다
   assert.match(tip, /z-index:[1-9]/)
   assert.match(tip, /pointer-events:none/)
@@ -616,14 +618,7 @@ test('바의 설명은 기다림 없이 바 아래에 뜨고, 업데이트 소�
   assert.match(rule('#bar button'), /height:24px/)
   assert.match(rule('#bar button'), /padding:0 6px/)
   assert.match(rule('#bar button svg'), /display:block/)
-  // ✓✓ 의 설명은 그릴 때마다 개수를 넣는다 (멈춤은 옮기지 않는다). 버튼 안의 그림을 눌러도 된다
-  assert.match(PANEL_SRC, /const tip = m\.markAllSeenTip\(counts\.done\)/)
-  assert.match(PANEL_SRC, /all\.dataset\.tip = tip/)
-  assert.match(PANEL_SRC, /all\.setAttribute\('aria-description', tip\)/)
-  assert.ok(!PANEL_SRC.includes(".title = m.markAllSeenTip"))
-  assert.ok(PANEL_SRC.includes("t.closest('#dismissAll')"))
-  // 완료가 없으면 ✓✓ 는 숨긴다
-  assert.match(PANEL_SRC, /all\.style\.display = counts\.done \? '' : 'none'/)
+  assert.ok(PANEL_SRC.includes("t.closest('#dismissAll')")) // 버튼 안의 그림·글자를 눌러도 된다
 })
 
 test('새로 고침 버튼은 없다: 패널은 목록을 sessions.get 으로만 읽고, 못 읽으면 3초 뒤 저절로 다시 읽는다', () => {
@@ -644,8 +639,8 @@ test('목록이 어느 길로 오든(읽기·워커의 알림) 그려지면 기�
 })
 
 test('✓✓ 가 숨을 때 그 버튼에 초점이 있었으면 활성 분류 탭으로 옮긴다 (Enter 로 완료를 모두 옮긴 뒤 초점이 BODY 로 빠지지 않게)', () => {
-  // 숨기기 직전에 초점을 본다. 그 버튼에 초점이 없었으면 (설정 화면이 열려 있을 때 포함) 초점을 건드리지 않는다
-  assert.match(PANEL_SRC, /const leaving = !counts\.done && document\.activeElement === all\n  all\.style\.display = counts\.done \? '' : 'none'\n  if \(leaving\) focusTab\(\)\n/)
+  // 그 버튼에 초점이 있었고 다시 그린 뒤 버튼이 없을 때만. 버튼이 남아 있으면 id 로 초점을 되살린다 (focusSel)
+  assert.match(PANEL_SRC, /if \(active\?\.id === 'dismissAll' && !document\.getElementById\('dismissAll'\)\) focusTab\(\)\n/)
   // 옮기는 곳은 업데이트 소식 줄을 닫을 때와 같다: 켜진 탭, 없으면 첫 탭
   assert.match(PANEL_SRC, /const focusTab = \(\): void => \(\$\('tabs'\)\.querySelector<HTMLElement>\('\[data-filter\]\.on'\) \?\? \$\('tabs'\)\.querySelector<HTMLElement>\('\[data-filter\]'\)\)\?\.focus\(\)\n/)
   assert.match(PANEL_SRC, /if \(hadFocus\) focusTab\(\)\n/)
@@ -657,10 +652,11 @@ test('패널 뼈대: 패널이 그 뼈대를 그대로 쓰고, 예전 아래 바
   const style: string = PANEL_SRC.slice(PANEL_SRC.indexOf('const STYLE = `')).split('`')[1].replace(/\/\*[\s\S]*?\*\//g, '')
   // 설정 화면이 열리면 바도 함께 숨는다 (패널 전체가 설정 화면)
   assert.match(style, /body\.set-open #bar,/)
-  // 위쪽 두 바(바·탭)와 그 사이 업데이트 소식의 간격은 같다
-  const gap = (sel: string) => new RegExp(`${sel} \\{[^}]*margin(?:-bottom)?:(?:0 0 )?(\\d+px)`).exec(style)?.[1]
-  assert.equal(gap('#bar'), '6px')
-  assert.equal(gap('\\.upd'), gap('#bar'))
+  // 바에는 배경이 없고 탭 바에 붙는다. 탭 바의 회색은 그대로
+  const bar = /#bar \{([^}]*)\}/.exec(style)![1]
+  assert.ok(!bar.includes('background'), bar)
+  assert.match(bar, /margin-bottom:2px/)
+  assert.match(/#tabs \{([^}]*)\}/.exec(style)![1], /background:var\(--bar\)/)
   // 예전 위치 설명이 화면 글자에 남아 있지 않다
   for (const lang of Object.keys(MESSAGES) as Lang[]) {
     const m = t(lang)

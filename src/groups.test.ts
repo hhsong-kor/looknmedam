@@ -3,7 +3,7 @@
 import { readFileSync } from 'node:fs'
 import { assert, test } from 'orca/testing'
 import { DAM, type Art } from './characters'
-import { chipHtml, listItems } from './chips'
+import { chipHtml, esc, listItems } from './chips'
 import { settingsHtml, DEFAULT_VIEW } from './custom'
 import { anyOpen, capFolds, COUNT_SHAPES, DAM_FOLDER, damFace, faceKind, fitCounts, focusTargets, foldMemory, folderHtml, folderPicture, groupKey, groupRows, latestRead, layoutSectionHtml, listEntries, MAX_FOLDS, movedHeads, nameFits, parseFolds, parseLayout, patchList, removedKeys, retryRead, settledWithin, SHAPE_CLASSES, withFolds, withoutFolds, type CountShape, type Folds } from './groups'
 import { MESSAGES, t, type Lang } from './i18n'
@@ -557,14 +557,58 @@ test('순서: 사용자가 정한 상태 순서를 내 차례·묶음 안에서 
 test('탭으로 거르면 묶지 않은 지금 목록 그대로', () => {
   const c = countByCategory(MIXED)
   for (const filter of DEFAULT_ORDER) {
-    assert.deepEqual(entries(MIXED, { filter }).map((e) => e.html), listItems(sortRows(MIXED), c, filter, NOW, DAM, 'ko'))
+    const list = entries(MIXED, { filter })
+    assert.deepEqual(list.filter((e) => e.key !== 'title').map((e) => e.html), listItems(sortRows(MIXED), c, filter, NOW, DAM, 'ko'))
+    assert.equal(list.some((e) => e.key === 'title'), filter === 'done') // 제목 줄은 완료 탭에만
   }
 })
 
-test("'한 목록'은 지금 출력과 똑같다 (빈 안내 포함)", () => {
+/** 완료 모두 확인 버튼들 (HTML) */
+const checkAll = (list: { html: string }[]) => list.flatMap((e) => e.html.match(/<button id="dismissAll".*?<\/button>/g) ?? [])
+
+test('완료 모두 확인: 전체·완료 탭의 목록 제목 줄에 하나만. 폴더 보기에서는 모두 접기 왼쪽', () => {
+  const [head] = entries(MIXED).filter((e) => e.key === 'groups')
+  assert.match(head.html, /폴더 <b>3<\/b><\/span><button id="dismissAll".*<\/button><button id="foldAll"/)
+  // 승인·멈춤 칸(내 차례)에는 없다
+  assert.equal(checkAll(entries(MIXED)).length, 1)
+  const title = (o: Parameters<typeof entries>[1]) => entries(MIXED, o).find((e) => e.key === 'title')?.html ?? ''
+  assert.match(title({ layout: 'flat' }), /^<div class="sec"><span role="heading" aria-level="2">전체 <b>9<\/b><\/span><button id="dismissAll"/)
+  assert.match(title({ filter: 'done' }), /완료 <b>1<\/b><\/span><button id="dismissAll"/)
+  assert.ok(!title({ layout: 'flat' }).includes('foldAll') && !title({ filter: 'done' }).includes('foldAll'))
+  for (const filter of ['waiting', 'stopped', 'working', 'idle'] as const) assert.equal(checkAll(entries(MIXED, { filter })).length, 0, filter)
+  // 완료가 없으면 버튼이 없다 (멈춤은 완료로 세지 않는다). 폴더 제목 줄은 그대로다
+  const none = MIXED.filter((r) => r.key !== 'a2')
+  for (const o of [{}, { layout: 'flat' }, { filter: 'done' }] as const) assert.equal(checkAll(entries(none, o)).length, 0)
+  assert.deepEqual(entries(none, { filter: 'done' }).map((e) => e.key), ['empty'])
+  assert.ok(entries(none).some((e) => e.key === 'groups'))
+})
+
+test('완료 모두 확인: 완료가 있으면 폴더 제목 줄도 꼭 있다 (완료는 내 차례로 빠지지 않는다)', () => {
+  const list = entries([row('a', 'a', 'blocked'), row('b', 'b', 'done', stopped), row('c', 'c', 'done')])
+  assert.deepEqual(list.map((e) => e.key).slice(0, 4), ['turn', 'chip:a', 'chip:b', 'groups'])
+  assert.equal(checkAll(list).length, 1)
+})
+
+test('완료 모두 확인: 그림과 긴·짧은 글자, 이름과 개수가 든 설명. 좁으면 짧은 글자, 그다음 그림만', () => {
+  for (const lang of Object.keys(MESSAGES) as Lang[]) {
+    const m = t(lang)
+    const [b] = checkAll(entries(MIXED, { lang }))
+    const tip = esc(m.markAllSeenTip(1))
+    assert.ok(b.startsWith(`<button id="dismissAll" type="button" aria-label="${esc(m.markAllSeen)}" aria-description="${tip}" data-tip="${tip}"><svg `), b)
+    assert.ok(b.endsWith(`</svg><span class="full">${esc(m.markAllSeen)}</span><span class="short">${esc(m.markAllSeenShort)}</span></button>`), b)
+  }
+  assert.match(rule('#dismissAll'), /color:var\(--done-fg\)/)
+  assert.ok(!/background/.test(rule('#dismissAll')))
+  // 짧은 글자는 .short 일 때만, 긴 글자는 .short·.icon 이 아닐 때만 보인다
+  assert.ok(PANEL.includes('\n.sec:not(.short) .short, .sec.short .full, .sec.icon .full { display:none; }\n'))
+  assert.ok(!PANEL.includes('#dismissAll .short')) // id 선택자로 숨기면 .sec.short 이 이기지 못해 짧은 글자가 안 나온다
+  assert.match(rule('.sec'), /white-space:nowrap/)
+})
+
+test("'한 목록'은 제목 줄 말고는 묶지 않은 목록 그대로다 (빈 안내 포함)", () => {
   for (const filter of ['all', ...DEFAULT_ORDER] as const) {
     for (const rows of [MIXED, []]) {
-      assert.deepEqual(entries(rows, { filter, layout: 'flat' }).map((e) => e.html), listItems(sortRows(rows), countByCategory(rows), filter, NOW, DAM, 'ko'))
+      assert.deepEqual(entries(rows, { filter, layout: 'flat' }).filter((e) => e.key !== 'title').map((e) => e.html), listItems(sortRows(rows), countByCategory(rows), filter, NOW, DAM, 'ko'))
     }
   }
   // 묶기에서도 세션이 하나도 없으면 같은 빈 안내

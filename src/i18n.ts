@@ -36,9 +36,11 @@ type Messages = {
   emptyFilter: string
   emptyTitle: string
   emptyBody: string
-  /** 맨 위 바의 ✓✓ 버튼 이름. 바의 버튼은 그림뿐이라 이름은 화면 낭독기가 읽고(aria-label), 화면에는 아래의 설명(…Tip)이 뜬다 */
+  /** 목록 제목 줄의 ✓✓ 버튼 글자이자 화면 낭독기 이름 */
   markAllSeen: string
-  /** '완료 전체 읽음 처리' 버튼 설명: 몇 개를 어디로 옮기는지 */
+  /** 좁아서 한 줄에 안 들어갈 때의 짧은 글자. 이름의 일부여야 한다 (보이는 글자로 부르는 음성 제어) */
+  markAllSeenShort: string
+  /** 그 버튼의 설명: 몇 개를 어디로 옮기는지 */
   markAllSeenTip: (n: number) => string
   /** 말풍선 버튼: GitHub 에 의견·문제 보내기 */
   feedback: string
@@ -170,6 +172,7 @@ export const MESSAGES: Record<Lang, Messages> = {
     emptyTitle: 'No agent sessions',
     emptyBody: 'Start an agent such as Claude Code in Orca and it shows up here.',
     markAllSeen: 'Mark all done as seen',
+    markAllSeenShort: 'Mark all',
     markAllSeenTip: (n) => (n === 1 ? 'Move the done session to Seen' : `Move all ${n} done sessions to Seen`),
     feedback: 'Send feedback or report a problem (GitHub)',
     feedbackTip: 'Send feedback or report a problem: opens a new GitHub issue in your browser',
@@ -271,7 +274,8 @@ export const MESSAGES: Record<Lang, Messages> = {
     emptyFilter: '해당 세션 없음',
     emptyTitle: '열린 에이전트 세션 없음',
     emptyBody: 'Orca 에서 Claude Code 같은 에이전트를 실행하면 여기에 보여요.',
-    markAllSeen: '완료 전체 읽음 처리',
+    markAllSeen: '완료 모두 확인',
+    markAllSeenShort: '모두 확인',
     markAllSeenTip: (n) => `완료 ${n}개를 모두 확인함으로 옮겨요`,
     feedback: '의견·문제 보내기 (GitHub)',
     feedbackTip: '의견·문제 보내기: 브라우저에 GitHub 새 이슈 화면이 열려요',
@@ -375,6 +379,7 @@ export const MESSAGES: Record<Lang, Messages> = {
     emptyTitle: '没有打开的智能体会话',
     emptyBody: '在 Orca 中运行 Claude Code 等智能体后，它们会显示在这里。',
     markAllSeen: '将已完成全部标为已查看',
+    markAllSeenShort: '全部标为已查看',
     markAllSeenTip: (n) => `将 ${n} 个已完成会话全部移到“已查看”`,
     feedback: '发送意见或反馈问题 (GitHub)',
     feedbackTip: '发送意见或反馈问题：在浏览器中打开 GitHub 新 issue 页面',
@@ -477,6 +482,7 @@ export const MESSAGES: Record<Lang, Messages> = {
     emptyTitle: 'エージェントのセッションはありません',
     emptyBody: 'Orca で Claude Code などのエージェントを起動するとここに表示されます。',
     markAllSeen: '完了をすべて確認済みにする',
+    markAllSeenShort: 'すべて確認済みに',
     markAllSeenTip: (n) => `完了 ${n}件をすべて「確認済み」へ移します`,
     feedback: '意見・問題を送る (GitHub)',
     feedbackTip: '意見・問題を送る: ブラウザーで GitHub の新しい Issue 画面を開きます',
