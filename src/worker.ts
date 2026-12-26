@@ -130,6 +130,9 @@ const BG_CHECK_MS = 60_000
 const PANEL_STALE_MS = 7_000
 /** 사이드바를 연 뒤 패널이 다시 신호를 보내기를 기다리는 시간 */
 const PANEL_WAIT_MS = 2_000
+/** 같은 pane 의 이벤트가 앞서 받은 것보다 이 시간 안쪽으로 앞선 시각이면 늦게 도착한 옛 이벤트로 보고 버린다.
+ *  이보다 더 앞선 시각이면 늦은 것이 아니라 컴퓨터 시각이 뒤로 맞춰진 것이다 → 받는다 (안 그러면 그 차이만큼 이벤트를 모두 버린다) */
+const LATE_EVENT_MS = 60_000
 
 /** 승인 대기 중인 줄을 화면으로 본 결과. state 는 Orca 가 준 상태(되돌릴 때 쓴다), resumedAt 은 작업 중으로 바꾼 시각 */
 /** 승인 대기 하나에서 화면으로 알아낸 것.
@@ -163,6 +166,8 @@ export default function activate(orca: OrcaWorkerApi): void {
   const paneAlias = new Map<string, string>()
   /** 에이전트 세션 id → 목록 키 */
   const sessionAlias = new Map<string, string>()
+  /** 이벤트의 pane 키 → 그 pane 에서 마지막으로 받은 이벤트의 시각 (receivedAt). 늦게 도착한 옛 이벤트를 가린다 */
+  const paneHeard = new Map<string, number>()
   /** 목록 키 → 마지막으로 알게 된 세션 id (/clear 하면 바뀐다). 터미널이 닫혔을 때 다시 열 세션을 고르는 데 쓴다 */
   const lastSession = new Map<string, string>()
   /** 터미널 id 도 세션 id 도 없이 목록에 올라온 줄의 key (Orca 가 id 를 주지 않은 채팅). key 가 워크스페이스와 에이전트 종류뿐이고
@@ -1478,6 +1483,11 @@ export default function activate(orca: OrcaWorkerApi): void {
   orca.events.on('agent.status.changed', function onStatus(e): void {
     if (stopped) return
     if (early) return void early.push(() => onStatus(e))
+    // 늦게 도착한 옛 이벤트(이 pane 이 이미 알려 온 것보다 앞선 시각)는 버린다: 옛 상태로 지금 상태를 덮거나(멈춤 → 승인 대기), 알리거나,
+    // 옛 연결(pane → 터미널)로 줄을 옮기지 않게, 연결과 상태를 건드리기 전에 가린다. 시각은 모두 Orca 가 이벤트를 받은 때라 서로 견줄 수 있다
+    const heard = paneHeard.get(e.paneKey)
+    if (heard !== undefined && e.receivedAt < heard && heard - e.receivedAt <= LATE_EVENT_MS) return
+    paneHeard.set(e.paneKey, e.receivedAt)
     /** 이 pane 의 이벤트로만 알던 줄이 실패로 멈춰 있었는가 (아래에서 목록의 줄에 이으면서 그 판정을 옮긴다) */
     let wasStopped = false
     if (e.terminalId) paneAlias.set(e.paneKey, e.terminalId)

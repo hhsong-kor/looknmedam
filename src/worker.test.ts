@@ -4780,3 +4780,53 @@ test('완료인 줄에 다시 온 실패 판정은 다음 턴으로 넘어가지
   assert.deepEqual(snap.rows.map((r) => [r.key, r.state, !!r.stopped]), [['t1', 'done', false], ['t2', 'done', false]])
   await worker.deactivate()
 })
+
+test('늦게 온 옛 이벤트(그 줄이 이미 받은 것보다 앞선 시각)는 버린다: 멈춤을 승인 대기로 덮지 않고 승인 알림도 띄우지 않는다', async () => {
+  const h = host([agent('t1', 'working', '긴 작업')])
+  const worker = await mountWorker(main, { host: h })
+  await worker.request('sessions.get')
+  await worker.emit('agent.status.changed', { ...pane(1), state: 'done', receivedAt: T0 + 20_000, mainAgent: ended('failure', T0 + 20_000) })
+  // 그보다 먼저 일어난 승인 대기가 뒤늦게 도착했다
+  await worker.emit('agent.status.changed', { ...pane(1), state: 'waiting', receivedAt: T0 + 10_000 })
+  let snap = await worker.request('sessions.get')
+  assert.deepEqual(snap.rows.map((r) => [r.key, r.state, !!r.stopped]), [['t1', 'done', true]])
+  await wait()
+  assert.deepEqual(paramsOf(h, 'notifications.show').map((p) => p.title), ['멈춤 — my-app'])
+  // 같은 시각이거나 더 뒤의 이벤트는 그대로 받는다
+  await worker.emit('agent.status.changed', { ...pane(1), state: 'working', receivedAt: T0 + 20_000 })
+  snap = await worker.request('sessions.get')
+  assert.deepEqual(snap.rows.map((r) => [r.key, r.state]), [['t1', 'working']])
+  assert.deepEqual(worker.refusals, [])
+  await worker.deactivate()
+})
+
+test('늦게 온 옛 이벤트는 pane 과 세션의 연결도 바꾸지 않는다 (옛 터미널 id 로 줄을 옮기지 않는다)', async () => {
+  const h = host([agent('t1', 'working', '긴 작업')])
+  const worker = await mountWorker(main, { host: h })
+  await worker.request('sessions.get')
+  await worker.emit('agent.status.changed', { ...pane(1), state: 'working', receivedAt: T0 + 20_000 })
+  // 같은 pane 의 옛 이벤트가 다른 터미널 id 를 달고 뒤늦게 왔다
+  await worker.emit('agent.status.changed', { workspaceId: 'w1', workspaceListId: 'w1', paneKey: 'p1', terminalId: 't-old', state: 'waiting', receivedAt: T0 + 10_000 })
+  // 터미널 id 없이 온 그 pane 의 다음 이벤트는 여전히 t1 줄의 것이다
+  await worker.emit('agent.status.changed', { workspaceId: 'w1', workspaceListId: 'w1', paneKey: 'p1', state: 'done', receivedAt: T0 + 30_000 })
+  const snap = await worker.request('sessions.get')
+  assert.deepEqual(snap.rows.map((r) => [r.key, r.state]), [['t1', 'done']])
+  await wait()
+  assert.equal(paramsOf(h, 'notifications.show').length, 0)
+  await worker.deactivate()
+})
+
+test('한참 앞선 시각의 이벤트는 늦게 온 것이 아니라 컴퓨터 시각이 뒤로 맞춰진 것이다: 버리지 않고 그 뒤의 이벤트도 받는다', async () => {
+  const h = host([agent('t1', 'working', '긴 작업')])
+  const worker = await mountWorker(main, { host: h })
+  await worker.request('sessions.get')
+  await worker.emit('agent.status.changed', { ...pane(1), state: 'working', receivedAt: T0 + 20_000 })
+  const back = T0 + 20_000 - 600_000 // 시각이 10분 뒤로 갔다
+  await worker.emit('agent.status.changed', { ...pane(1), state: 'waiting', receivedAt: back })
+  assert.deepEqual((await worker.request('sessions.get')).rows.map((r) => [r.key, r.state]), [['t1', 'waiting']])
+  await worker.emit('agent.status.changed', { ...pane(1), state: 'done', receivedAt: back + 1000 })
+  assert.deepEqual((await worker.request('sessions.get')).rows.map((r) => [r.key, r.state]), [['t1', 'done']])
+  await wait()
+  assert.deepEqual(paramsOf(h, 'notifications.show').map((p) => p.title), ['승인 필요 — my-app'])
+  await worker.deactivate()
+})
