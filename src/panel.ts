@@ -406,8 +406,8 @@ const $ = (id: string) => document.getElementById(id) as HTMLElement
 const drawn = new WeakMap<Element, string>()
 function setHtml(el: Element, html: string): boolean {
   if (drawn.get(el) === html) return false
-  drawn.set(el, html)
   el.innerHTML = html
+  drawn.set(el, html)
   return true
 }
 
@@ -579,8 +579,8 @@ function apply(snap: Snapshot): void {
   for (const id of [...reopenFailed]) if (!closed?.some((c) => c.sessionId === id)) reopenFailed.delete(id)
   loaded = true
   $('err').style.display = 'none'
-  sessionReads.applied() // 목록이 제대로 왔다: 기다리던 다시 읽기를 버린다 (또 실패해 이 목록 위에 오류를 띄우지 않게)
   render()
+  sessionReads.applied() // 목록을 다 그렸다: 기다리던 다시 읽기를 버린다 (또 실패해 이 목록 위에 오류를 띄우지 않게). 그리다 예외가 나면 여기 오지 않아, 그 읽기는 실패로 남는다 (오류 글씨, 다시 읽기)
 }
 
 /** 업데이트 소식 줄을 닫는다 (새로워진 점이면 그 버전의 릴리스 노트를 먼저 연다). 화면에서 먼저 빼고 워커에 알린다.
