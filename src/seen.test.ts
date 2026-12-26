@@ -13,7 +13,7 @@ const pane = (tabId: string, front: boolean, sure = false): Pane => ({ tabId, ta
 /** 앞 탭을 Orca 가 알려 주지 않아 앞으로 둔 창 */
 const unknownPane = (tabId: string): Pane => ({ ...pane(tabId, true), frontKnown: false })
 const layoutOf = (panes: Record<string, Pane>): Layout => new Map(Object.entries(panes))
-const screen = (over: Partial<Screen>): Screen => ({ here: new Set(), tabs: 0, layout: null, layoutFrom: 0, terminalShown: false, ...over })
+const screen = (over: Partial<Screen>): Screen => ({ here: new Set(), tabs: 0, terminals: 0, layout: null, layoutFrom: 0, terminalShown: false, ...over })
 
 // ── 지금 화면 (screenOf) ────────────────────────────────────────────────
 test('화면: 보고 있는 워크스페이스를 모르면 here 가 null 이고, 알면 그 워크스페이스의 행(채팅 포함)만 든다', () => {
@@ -147,6 +147,47 @@ test('순서: 옮기기 전 배치에서 한 탭을 나눠 쓰던 두 터미널�
   assert.deepEqual(at(1000 + DWELL + 100, w3, split, 0, 1000), [[], 'away', null])
   // 옮긴 뒤에 읽은 배치가 왔다: t3 은 뒤 탭이다 → 한 번도 본 적이 없다
   assert.deepEqual(at(3000, w3, apart, 1020, 1000), [[], 'away', null])
+})
+
+test('떠 있는지: 한 탭을 나눠 쓰는 터미널이 둘 이상이면 배치를 읽은 시각의 판단이다 (그 뒤 창 하나를 새 탭으로 떼었을 수 있다). 터미널이 하나면 지금 기준이다', () => {
+  const rows = [row('t3'), row('t9'), chat('c1')]
+  const split = layoutOf({ t3: pane('tab3', true), t9: pane('tab3', true) })
+  const s = screenOf(rows, { workspaceId: 'w1', terminals: [{ id: 't3' }, { id: 't9' }] }, split, 300)
+  assert.deepEqual([s.tabs, s.terminals], [1, 2]) // context 와 행에 함께 있는 터미널은 한 번만 센다
+  for (const r of rows) assert.deepEqual(lookAt(r, s, 500), { shown: true, asOf: 300 }, r.key)
+  // 시계가 뒤로 갔으면 그 배치는 가장 낡은 정보다
+  assert.deepEqual(lookAt(row('t3'), s, 200), { shown: true, asOf: 0 })
+  const one = screenOf([row('t3')], { workspaceId: 'w1', terminals: [{ id: 't3' }] }, layoutOf({ t3: pane('tab3', true) }), 300)
+  assert.deepEqual([one.tabs, one.terminals], [1, 1])
+  assert.deepEqual(lookAt(row('t3'), one, 500), { shown: true, asOf: 500 })
+})
+
+test('순서: 한 탭을 나눠 쓰던 창을 새 탭으로 뗀 뒤 뒤 탭에서 끝난 완료는, 떼기 전 배치로 본 것으로 치지 않는다. 여전히 한 탭이면 새 배치로 확인하고 떠날 때 내린다', () => {
+  const rows = [row('t3', { workspaceId: 'w3' }), row('t9', { workspaceId: 'w3', state: 'working' })]
+  const w3 = { workspaceId: 'w3', terminals: [{ id: 't3' }, { id: 't9' }] }
+  const split = layoutOf({ t3: pane('tab3', true), t9: pane('tab3', true) })
+  const apart = layoutOf({ t3: pane('tab3', false), t9: pane('tab9', true) })
+  const run = () => {
+    let viewing: ReadonlyMap<string, Watch> = new Map()
+    return (now: number, focus: { workspaceId: string; terminals: { id: string }[] }, layout: Layout, layoutFrom: number) => {
+      const s = screenOf(rows, focus, layout, layoutFrom)
+      const res = viewStep(viewing, rows, (r) => lookAt(r, s, now), now, DWELL)
+      viewing = res.next
+      return [res.seen, res.next.get('t3')?.phase ?? null, res.stale]
+    }
+  }
+  const w1 = { workspaceId: 'w1', terminals: [] }
+  // 배치는 500 에 읽었고 t3 은 1000 에 끝났다 → 새로 읽기를 청한다
+  const gone = run()
+  assert.deepEqual(gone(1000, w3, split, 500), [[], 'new', true])
+  assert.deepEqual(gone(1100, w3, apart, 1010), [[], 'away', false]) // 새 배치: 뒤 탭이다
+  assert.deepEqual(gone(1100 + DWELL + 50, w1, apart, 1010), [[], 'away', false]) // 떠나도 그대로다
+  const kept = run()
+  assert.deepEqual(kept(1000, w3, split, 500), [[], 'new', true])
+  assert.deepEqual(kept(1100, w3, split, 1010), [[], 'held', false])
+  assert.deepEqual(kept(1100 + DWELL, w3, split, 1010), [[], 'held', true]) // 다 찼다 → 여전히 앞인지 다시 읽는다
+  assert.deepEqual(kept(1200 + DWELL, w3, split, 1110 + DWELL), [[], 'watched', false])
+  assert.deepEqual(kept(1300 + DWELL, w1, split, 1110 + DWELL), [['t3'], null, false])
 })
 
 test('순서: 화면을 옮긴 뒤 첫 배치 읽기가 늦으면, 옮기기 전 배치로 머문 시간을 시작하지 않고 옮긴 뒤 첫 새 관측부터 센다', () => {

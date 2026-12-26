@@ -25,6 +25,8 @@ export type Screen = {
   here: ReadonlySet<string> | null
   /** 그 워크스페이스의 터미널 탭 수 (창을 나눈 탭은 하나, 배치에 없는 터미널은 하나씩) */
   tabs: number
+  /** 그 워크스페이스의 서로 다른 터미널 수 (창을 나눈 탭은 창마다 하나) */
+  terminals: number
   /** 터미널 id → 탭 자리. 못 읽었거나, 가진 것이 이 화면을 알기 전에 읽기 시작한 배치면 null */
   layout: Layout | null
   /** 그 배치 정보를 읽기 시작한 시각 */
@@ -40,13 +42,14 @@ export type Screen = {
  *  워크스페이스도 터미널도 없는 context 는 어디를 보고 있는지 알 수 없는 것이다 (아무 데도 아닌 곳으로 옮긴 것이 아니다) → here 는 null */
 export function screenOf(rows: readonly Row[], focus: Focus, layout: Layout | null, layoutFrom: number, since = 0): Screen {
   if (layoutFrom < since) layout = null
-  if (!focus || (!focus.workspaceId && !focus.terminals.length)) return { here: null, tabs: 0, layout, layoutFrom, terminalShown: false }
+  if (!focus || (!focus.workspaceId && !focus.terminals.length)) return { here: null, tabs: 0, terminals: 0, layout, layoutFrom, terminalShown: false }
   const here = focusedKeys(rows, focus)
   // 그 워크스페이스의 터미널: context 가 알려 준 것(행이 없는 셸 탭 포함)과 그 워크스페이스 행의 터미널
-  const ids = [...focus.terminals.map((t) => t.id), ...rows.flatMap((r) => (here.has(r.key) && r.terminalId ? [r.terminalId] : []))]
+  const ids = [...new Set([...focus.terminals.map((t) => t.id), ...rows.flatMap((r) => (here.has(r.key) && r.terminalId ? [r.terminalId] : []))])]
   return {
     here,
     tabs: new Set(ids.map((id) => layout?.get(id)?.tabId || `?${id}`)).size,
+    terminals: ids.length,
     layout,
     layoutFrom,
     terminalShown: ids.some((id) => layout?.get(id)?.sure === true)
@@ -54,7 +57,8 @@ export function screenOf(rows: readonly Row[], focus: Focus, layout: Layout | nu
 }
 
 /** 그 줄이 지금 떠 있는가 (눈 표시와 같은 기준).
- *  터미널 탭이 하나 이하면 앞/뒤가 바뀔 수 없어 지금 기준으로 정확하고, 둘 이상이면 배치 정보의 시각 기준이다.
+ *  터미널이 하나 이하면 앞/뒤가 바뀔 수 없어 지금 기준으로 정확하고, 둘 이상이면 배치 정보의 시각 기준이다.
+ *  한 탭을 나눠 쓰는 창들도 그렇다: 탭이 하나라는 것 자체가 배치에서 읽은 사실이고, 그 뒤 창 하나를 새 탭으로 떼면 나머지는 뒤로 간다.
  *  배치가 그 탭을 뒤라고 하면, 탭이 하나로 줄어든 뒤여도(옆 탭을 닫기 전에 읽은 배치) 그 판단은 배치를 읽은 때의 것이다.
  *  채팅이 앞인지 첫 터미널 탭이 앞인지는 Orca 가 알려 주지 않는다 → 터미널 탭이 앞인 것이 확실하지 않으면 둘 다 떠 있는 것으로 본다.
  *  눈 표시와 다른 곳은 둘이다. 배치가 앞 탭을 몰라 모든 탭을 앞으로 둔 경우(Pane.frontKnown 거짓)와,
@@ -67,7 +71,7 @@ export function lookAt(row: Row, screen: Screen, now: number): Look {
   // 시계가 뒤로 가서 배치를 읽은 시각이 지금보다 뒤가 됐다 → 그 배치는 가장 낡은 정보다 (새로 읽기 전에는 믿지 않는다)
   const from = screen.layoutFrom > now ? 0 : screen.layoutFrom
   if (pane?.front === false) return { shown: false, asOf: from }
-  if (screen.tabs <= 1) return { shown: true, asOf: now }
+  if (screen.tabs <= 1) return { shown: true, asOf: screen.terminals > 1 ? from : now }
   // 배치가 없거나(옮겨 오기 전의 것뿐인 때 포함), 그 터미널이 배치에 없거나, 배치가 앞 탭을 몰라 앞으로 둔 것이면 알 수 없다
   if (!screen.layout || (row.terminalId && !pane?.frontKnown)) return { shown: null, asOf: now }
   return { shown: pane ? true : !(row.chat && screen.terminalShown), asOf: from }

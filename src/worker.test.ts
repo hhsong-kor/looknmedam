@@ -4154,6 +4154,61 @@ quick('Orca 에서 본 완료: 옮기기 전 배치에서 한 탭을 나눠 쓰�
   }
 }, SEEN_FAST)
 
+/** w3 의 배치: 한 탭(tab3)을 t3·t9 두 창으로 나눠 쓰다가, apart 가 되면 t9 를 새 탭(tab9)으로 떼어 앞에 둔다 */
+const splitTabs = (apart: () => boolean) => () => ({
+  ok: true as const,
+  json: layoutJson(
+    { active: 'tab1', tabs: [{ tabId: 'tab1', title: 'a', panes: termPane('t1', 'a') }] },
+    apart()
+      ? { active: 'tab9', tabs: [{ tabId: 'tab3', title: 'c', panes: termPane('t3', 'c') }, { tabId: 'tab9', title: 'd', panes: termPane('t9', 'd') }] }
+      : { active: 'tab3', tabs: [{ tabId: 'tab3', title: 'c', panes: { type: 'pane-split', direction: 'horizontal', first: termPane('t3', 'c'), second: termPane('t9', 'd') } }] }
+  )
+})
+const t3Done = () => ({ workspaceId: 'w3', workspaceListId: 'w3', paneKey: 'p3', terminalId: 't3', state: 'done' as const, receivedAt: Date.now() })
+
+quick('Orca 에서 본 완료: 도착한 뒤 한 탭을 나눠 쓰던 창을 새 탭으로 떼어 앞에 두면, 뒤에 남은 터미널의 완료는 떼기 전 배치로 내리지 않는다 (뗀 뒤에 끝난 것도, 이미 끝나 있던 것도)', async () => {
+  for (const already of [false, true]) {
+    let apart = false
+    fakeCli({ layout: splitTabs(() => apart) })
+    try {
+      const worker = await mount(twoSpaces([agent('t1', 'working', 'a')], [agent('t3', already ? 'done' : 'working', 'c'), agent('t9', 'working', 'd')]))
+      await worker.request('sessions.get')
+      await worker.emit('workspace.changed', ctx('w1', 't1'))
+      await worker.emit('workspace.changed', ctx('w3', 't3', 't9'))
+      await pause(150) // 옮긴 뒤의 첫 배치를 받았다: 한 탭이다
+      apart = true
+      await worker.emit('workspace.changed', ctx('w3', 't9', 't3')) // 터미널은 그대로이고 순서만 바뀌었다
+      if (!already) await worker.emit('agent.status.changed', t3Done()) // 이제 뒤에 있는 터미널이 끝났다
+      await pause(WATCHED)
+      assert.equal(await catOf(worker, 't3'), 'done', `머문 뒤 (이미 끝남: ${already})`)
+      await worker.emit('workspace.changed', ctx('w1', 't1'))
+      await pause(100)
+      assert.equal(await catOf(worker, 't3'), 'done', `떠난 뒤 (이미 끝남: ${already})`)
+      await worker.deactivate()
+    } finally {
+      CLI.run = NO_CLI
+    }
+  }
+}, SEEN_FAST)
+
+quick('Orca 에서 본 완료: 여전히 한 탭을 나눠 쓰는 창의 완료는 내린다 (가서 머문 것은 머문 뒤에, 보고 있는 화면에서 끝난 것은 떠날 때)', async () => {
+  fakeCli({ layout: splitTabs(() => false) })
+  try {
+    const worker = await mount(twoSpaces([agent('t1', 'working', 'a')], [agent('t3', 'working', 'c'), agent('t9', 'done', 'd')]))
+    await worker.request('sessions.get')
+    await worker.emit('workspace.changed', ctx('w1', 't1'))
+    await worker.emit('workspace.changed', ctx('w3', 't3', 't9'))
+    assert.equal(await untilCat(worker, 't9', 'seen'), 'seen') // 다른 곳에서 와서 머물렀다
+    await worker.emit('agent.status.changed', t3Done())
+    await pause(WATCHED)
+    assert.equal(await catOf(worker, 't3'), 'done') // 보고 있는 동안에는 그대로
+    await worker.emit('workspace.changed', ctx('w1', 't1'))
+    assert.equal(await untilCat(worker, 't3', 'seen'), 'seen')
+  } finally {
+    CLI.run = NO_CLI
+  }
+}, SEEN_FAST)
+
 quick('Orca 에서 본 완료: 보고 있는 화면에서 끝난 것의 머문 시간은 앞 탭을 알려 준 배치를 받은 때부터 센다 (읽기 시작한 때로 거슬러 올라가지 않는다. 느린 읽기가 끝난 직후 떠나면 완료로 남는다)', async () => {
   const cli = slowCli(seenTabs(() => 'tab3', () => 'tab1'))
   try {
