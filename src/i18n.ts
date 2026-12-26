@@ -114,6 +114,10 @@ type Messages = {
   size: { small: string; normal: string; large: string; xlarge: string; xxlarge: string; xxxlarge: string }
   /** 캐릭터 크기 미리보기 칩의 제목 (#13) */
   sizeDemo: string
+  /** 설정 화면 '확인함' 부분 (워커가 저장하는 prefs.seenByViewing): 패널을 누르지 않고 Orca 에서 직접 본 완료·멈춤도 확인함으로 */
+  seenTitle: string
+  seenByViewingLabel: string
+  seenByViewingHint: string
   /** 설정 화면 '보관' 부분 (워커가 저장하는 prefs.keepDays) */
   keepTitle: string
   keepLabel: string
@@ -228,6 +232,9 @@ export const MESSAGES: Record<Lang, Messages> = {
     viewDemo: 'Workspace you are viewing',
     size: { small: 'Small', normal: 'Normal', large: 'Large', xlarge: 'Extra large', xxlarge: 'Huge', xxxlarge: 'Largest' },
     sizeDemo: 'Preview',
+    seenTitle: 'Seen',
+    seenByViewingLabel: 'Mark as seen when viewed in Orca',
+    seenByViewingHint: 'A done or stopped session also moves to Seen when you look at it in Orca itself, without this panel. One that finishes on the screen you are viewing moves when you switch away.',
     keepTitle: 'Retention',
     keepLabel: 'Keep finished sessions',
     keepHint: 'Done, stopped and seen sessions leave the list after this many days. 0 keeps them until the terminal closes.',
@@ -332,6 +339,9 @@ export const MESSAGES: Record<Lang, Messages> = {
     viewDemo: '보고 있는 워크스페이스',
     size: { small: '작게', normal: '보통', large: '크게', xlarge: '아주 크게', xxlarge: '훨씬 크게', xxxlarge: '가장 크게' },
     sizeDemo: '미리보기',
+    seenTitle: '확인함',
+    seenByViewingLabel: 'Orca에서 본 완료도 확인함으로',
+    seenByViewingHint: '패널을 누르지 않고 Orca에서 직접 본 완료·멈춤도 확인함으로 내려요. 보고 있는 화면에서 끝난 것은 다른 곳으로 옮길 때 내려요.',
     keepTitle: '보관',
     keepLabel: '끝난 세션 보관',
     keepHint: '완료·멈춤·확인함은 이 기간이 지나면 목록에서 빠져요. 0이면 터미널을 닫을 때까지 둬요.',
@@ -435,6 +445,9 @@ export const MESSAGES: Record<Lang, Messages> = {
     viewDemo: '正在查看的工作区',
     size: { small: '小', normal: '标准', large: '大', xlarge: '特大', xxlarge: '超特大', xxxlarge: '最大' },
     sizeDemo: '预览',
+    seenTitle: '已查看',
+    seenByViewingLabel: '在 Orca 中看过的也算已查看',
+    seenByViewingHint: '不通过面板、直接在 Orca 中看过的已完成或已停止会话也会移到“已查看”。在你正看着的画面上结束的会话，会在你切换到别处时移动。',
     keepTitle: '保留',
     keepLabel: '保留已结束的会话',
     keepHint: '已完成、已停止和已查看的会话超过这个天数后会从列表中移除。设为 0 则保留到终端关闭。',
@@ -538,6 +551,9 @@ export const MESSAGES: Record<Lang, Messages> = {
     viewDemo: '表示中のワークスペース',
     size: { small: '小', normal: '標準', large: '大', xlarge: '特大', xxlarge: '超特大', xxxlarge: '最大' },
     sizeDemo: 'プレビュー',
+    seenTitle: '確認済み',
+    seenByViewingLabel: 'Orca で見た完了も確認済みに',
+    seenByViewingHint: 'パネルを使わず Orca で直接見た完了・停止のセッションも確認済みに移します。見ている画面で終わったものは、ほかへ移ったときに移します。',
     keepTitle: '保持',
     keepLabel: '終了したセッションの保持',
     keepHint: '完了・停止・確認済みのセッションは、この日数を過ぎると一覧から消えます。0 にするとターミナルを閉じるまで残します。',

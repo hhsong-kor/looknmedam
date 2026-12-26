@@ -20,7 +20,7 @@ export type Diagnostics = {
   /** 마지막 다시 읽기가 끝난 뒤 지난 초 (아직 없으면 null) */
   lastSyncSec: number | null
   failed: number
-  settings: { keepDays: number; notifyWaiting: boolean; notifyDone: boolean }
+  settings: { keepDays: number; notifyWaiting: boolean; notifyDone: boolean; seenByViewing: boolean }
   /** 최근 오류 (오래된 것부터, 최대 5줄) */
   errors: string[]
   /** orca 명령으로 탭 정보를 읽었는지: ok = 마지막 읽기 성공, none = 명령을 못 찾음·아직 안 읽음, error = 실행·해석 실패 */
@@ -84,7 +84,7 @@ export const WORDS: Record<Lang, Words> = {
     untitled: 'Rows without a title',
     labels: { workspaces: 'Workspaces', agents: 'Agents', sync: 'Last sync', settings: 'Settings' },
     lastSync: (s, f) => `${s === null ? 'not yet' : `${s}s ago`} · ${f} workspace(s) failed`,
-    settings: (s) => `keep ${s.keepDays} days · approval alert ${onOff(s.notifyWaiting, 'on', 'off')} · done alert ${onOff(s.notifyDone, 'on', 'off')}`,
+    settings: (s) => `keep ${s.keepDays} days · approval alert ${onOff(s.notifyWaiting, 'on', 'off')} · done alert ${onOff(s.notifyDone, 'on', 'off')} · seen by viewing ${onOff(s.seenByViewing, 'on', 'off')}`,
     tabs: { label: 'Tab info (orca command)', ok: 'ok', none: 'not found', error: 'failed' },
     errors: 'Recent errors (up to 5 lines)',
     noErrors: '(none)'
@@ -108,7 +108,7 @@ export const WORDS: Record<Lang, Words> = {
     untitled: '제목 없는 줄',
     labels: { workspaces: '워크스페이스', agents: '에이전트', sync: '마지막 다시 읽기', settings: '설정' },
     lastSync: (s, f) => `${s === null ? '아직 없음' : `${s}초 전`} · 실패한 워크스페이스 ${f}`,
-    settings: (s) => `보관 ${s.keepDays}일 · 승인 알림 ${onOff(s.notifyWaiting, '켬', '끔')} · 완료 알림 ${onOff(s.notifyDone, '켬', '끔')}`,
+    settings: (s) => `보관 ${s.keepDays}일 · 승인 알림 ${onOff(s.notifyWaiting, '켬', '끔')} · 완료 알림 ${onOff(s.notifyDone, '켬', '끔')} · Orca에서 본 완료 확인 ${onOff(s.seenByViewing, '켬', '끔')}`,
     tabs: { label: '탭 정보 (orca 명령)', ok: '읽음', none: '못 찾음', error: '실패' },
     errors: '최근 오류 (최대 5줄)',
     noErrors: '(없음)'
@@ -132,7 +132,7 @@ export const WORDS: Record<Lang, Words> = {
     untitled: '无标题的行',
     labels: { workspaces: '工作区', agents: '智能体', sync: '上次同步', settings: '设置' },
     lastSync: (s, f) => `${s === null ? '尚未' : `${s} 秒前`} · 失败的工作区 ${f}`,
-    settings: (s) => `保留 ${s.keepDays} 天 · 批准提醒${onOff(s.notifyWaiting, '开', '关')} · 完成提醒${onOff(s.notifyDone, '开', '关')}`,
+    settings: (s) => `保留 ${s.keepDays} 天 · 批准提醒${onOff(s.notifyWaiting, '开', '关')} · 完成提醒${onOff(s.notifyDone, '开', '关')} · 在 Orca 中看过即已查看${onOff(s.seenByViewing, '开', '关')}`,
     tabs: { label: '标签页信息（orca 命令）', ok: '正常', none: '未找到', error: '失败' },
     errors: '最近的错误（最多 5 行）',
     noErrors: '（无）'
@@ -156,7 +156,7 @@ export const WORDS: Record<Lang, Words> = {
     untitled: 'タイトルのない行',
     labels: { workspaces: 'ワークスペース', agents: 'エージェント', sync: '前回の同期', settings: '設定' },
     lastSync: (s, f) => `${s === null ? 'まだ' : `${s} 秒前`} · 失敗したワークスペース ${f}`,
-    settings: (s) => `保持 ${s.keepDays} 日 · 承認通知 ${onOff(s.notifyWaiting, 'オン', 'オフ')} · 完了通知 ${onOff(s.notifyDone, 'オン', 'オフ')}`,
+    settings: (s) => `保持 ${s.keepDays} 日 · 承認通知 ${onOff(s.notifyWaiting, 'オン', 'オフ')} · 完了通知 ${onOff(s.notifyDone, 'オン', 'オフ')} · Orca で見た完了の確認 ${onOff(s.seenByViewing, 'オン', 'オフ')}`,
     tabs: { label: 'タブ情報（orca コマンド）', ok: 'OK', none: '見つからない', error: '失敗' },
     errors: '最近のエラー（最大 5 行）',
     noErrors: '（なし）'

@@ -3231,7 +3231,7 @@ const prefsHost = (storage: Store, settings: Settings = {}, results: Record<stri
 test('설정 옮기기: 저장소에 없으면 Orca 설정 값을 한 번 옮겨 적는다', async () => {
   const h = prefsHost({ ...KO }, { keepDays: 3, notifyWaiting: false, notifyDone: true })
   const worker = await mountWorker(main, { host: h })
-  const want = { keepDays: 3, notifyWaiting: false, notifyDone: true }
+  const want = { keepDays: 3, notifyWaiting: false, notifyDone: true, seenByViewing: true } // 예전 설정에 없던 값은 기본값(켬)
   assert.deepEqual(await worker.request('prefs.get'), want) // 막 시작했을 때 물어도 옮긴 값
   assert.deepEqual(h.data().storage.prefs, want)
   await worker.deactivate()
@@ -3241,7 +3241,7 @@ test('설정 옮기기: 저장소에 값이 있으면 Orca 설정은 보지 않�
   const saved = { keepDays: 2, notifyWaiting: true, notifyDone: false }
   const h = prefsHost({ ...KO, prefs: saved }, { keepDays: 9, notifyDone: true })
   const worker = await mountWorker(main, { host: h })
-  assert.deepEqual(await worker.request('prefs.get'), saved)
+  assert.deepEqual(await worker.request('prefs.get'), { ...saved, seenByViewing: true }) // 0.24.0 까지 저장한 값에는 없다 → 켬
   assert.deepEqual(h.data().storage.prefs, saved)
   assert.equal(paramsOf(h, 'storage.set').filter((p) => p.key === 'prefs').length, 0) // 이미 옮겼으면 다시 쓰지 않는다
   await worker.deactivate()
@@ -3250,7 +3250,7 @@ test('설정 옮기기: 저장소에 값이 있으면 Orca 설정은 보지 않�
 test('설정 옮기기: Orca 설정을 못 읽으면 기본값으로 두고 적지 않는다', async () => {
   const h = prefsHost({ ...KO }, {}, { 'settings.get': () => { throw hostError('internal', 'disk') } })
   const worker = await mountWorker(main, { host: h })
-  assert.deepEqual(await worker.request('prefs.get'), { keepDays: 7, notifyWaiting: true, notifyDone: false })
+  assert.deepEqual(await worker.request('prefs.get'), { keepDays: 7, notifyWaiting: true, notifyDone: false, seenByViewing: true })
   assert.equal(h.data().storage.prefs, undefined)
   await worker.deactivate()
 })
@@ -3287,11 +3287,11 @@ test('prefs.set: 모르는 키·틀린 타입은 거절하고 저장값을 바�
   const saved = { keepDays: 2, notifyWaiting: true, notifyDone: false }
   const h = prefsHost({ ...KO, prefs: saved })
   const worker = await mountWorker(main, { host: h })
-  for (const bad of [{ key: 'x', value: true }, { key: 'keepDays', value: '9' }, { key: 'keepDays', value: Number.NaN }, { key: 'notifyDone', value: 1 }]) {
+  for (const bad of [{ key: 'x', value: true }, { key: 'keepDays', value: '9' }, { key: 'keepDays', value: Number.NaN }, { key: 'notifyDone', value: 1 }, { key: 'seenByViewing', value: 'yes' }]) {
     await assert.rejects(worker.request('prefs.set', bad as never), /invalid setting/)
   }
   assert.deepEqual(h.data().storage.prefs, saved)
-  assert.deepEqual(await worker.request('prefs.get'), saved)
+  assert.deepEqual(await worker.request('prefs.get'), { ...saved, seenByViewing: true })
   await worker.deactivate()
 })
 
@@ -3312,7 +3312,7 @@ test('prefs.set: 거의 동시에 두 값을 바꿔도 둘 다 남는다 (앞의
   const b = worker.request('prefs.set', { key: 'keepDays', value: 4 })
   open()
   await Promise.all([a, b])
-  const want = { keepDays: 4, notifyWaiting: true, notifyDone: true }
+  const want = { keepDays: 4, notifyWaiting: true, notifyDone: true, seenByViewing: true }
   assert.deepEqual(stored.prefs, want)
   assert.deepEqual(await worker.request('prefs.get'), want)
   await worker.deactivate()
@@ -3464,3 +3464,398 @@ test('프로젝트 id: 목록이 준 것을 줄에 싣고(이벤트로 생긴 �
   assert.deepEqual(foldsOf(h), { 'p:P1': true })
   await worker.deactivate()
 })
+
+// ── Orca 에서 직접 본 완료 (패널을 누르지 않아도 확인함으로. 판단은 src/seen.ts) ──────────────────
+/** 테스트에서 쓰는 '머물러야 하는 시간' */
+const DWELL = 400
+const SEEN_FAST = { seenDwell: DWELL, focusSettle: 20 }
+/** '머문 시간이 차기 전'의 일을 보는 테스트는 길게 잡는다: 느린 CI(Continuous Integration) 에서 테스트의 몇 줄이 밀려도 그 시간을 넘기지 않게 */
+const LONG = 2000
+const SEEN_SLOW = { seenDwell: LONG, focusSettle: 20 }
+/** 그 줄이 지금 어느 칸인지: 완료(done)·확인함(seen)·그 밖의 상태 */
+const catOf = async (worker: Mounted, key: string) => {
+  const r = await rowOf(worker, key)
+  return !r ? 'none' : r.state !== 'done' ? r.state : r.dismissed ? 'seen' : 'done'
+}
+/** 그 줄이 그 칸에 갈 때까지(최대 ms) 기다렸다가 지금 칸을 돌려준다 */
+async function untilCat(worker: Mounted, key: string, want: string, ms = 3000) {
+  const end = Date.now() + ms
+  for (;;) {
+    const c = await catOf(worker, key)
+    if (c === want || Date.now() > end) return c
+    await pause(20)
+  }
+}
+/** 워크스페이스 둘: w1(my-app)·w3(other) */
+const twoSpaces = (w1: unknown[], w3: unknown[], storage: Record<string, unknown> = {}) =>
+  mockHost({
+    results: {
+      'workspace.list': WS_TWO,
+      'agents.list': (p: { workspaceId?: string }) => ({ agents: p?.workspaceId === 'w1' ? w1 : p?.workspaceId === 'w3' ? w3 : [] }),
+      'terminal.focus': { focused: true }
+    },
+    settings: { notifyWaiting: true, notifyDone: true },
+    storage: { ...KO, prefs: { ...PREFS0, notifyDone: true }, ...storage }
+  })
+const chatAgent = (sessionId: string, state: string) => ({ terminalId: null, title: null, agent: 'claude', state, stateStartedAt: T0, sessionId })
+/** 배치 응답: w1 은 tab1(t1)·tab2(t2), w3 은 tab3(t3)·tab9(t9). 앞 탭은 읽을 때마다 물어본다 */
+/** 보고 있는 화면에서 끝난 것이 '보고 있던 것'으로 확정될 때까지 기다리는 시간: 머문 시간 + 그 뒤의 배치 읽기 한 번. 느린 CI 에서도 남게 넉넉히 둔다 */
+const WATCHED = DWELL + 1500
+const seenTabs = (w3: () => string, w1: () => string = () => 'tab1') => () => ({
+  ok: true as const,
+  json: layoutJson(
+    { active: w1(), tabs: [{ tabId: 'tab1', title: 'a', panes: termPane('t1', 'a') }, { tabId: 'tab2', title: 'b', panes: termPane('t2', 'b') }] },
+    { active: w3(), tabs: [{ tabId: 'tab3', title: 'c', panes: termPane('t3', 'c') }, { tabId: 'tab9', title: 'd', panes: termPane('t9', 'd') }] }
+  )
+})
+
+quick('Orca 에서 본 완료: 다른 워크스페이스에 있던 완료에 가서 머물면 패널을 누르지 않아도 확인함으로 내리고, 저장하고, 패널에 바로 보낸다', async () => {
+  const h = twoSpaces([agent('t1', 'working', 'a')], [agent('t3', 'done', 'c')])
+  const worker = await mount(h)
+  await worker.request('sessions.get')
+  await worker.emit('workspace.changed', ctx('w1', 't1'))
+  assert.equal(await catOf(worker, 't3'), 'done')
+  await worker.emit('workspace.changed', ctx('w3', 't3'))
+  assert.equal(await catOf(worker, 't3'), 'done') // 머문 시간이 차기 전에는 그대로
+  assert.equal(await untilCat(worker, 't3', 'seen', LONG + 3000), 'seen')
+  await pause(50)
+  assert.deepEqual(Object.keys(h.data().storage.dismissed as Record<string, number>), ['t3'])
+  const last = worker.posts.filter((p) => p.event === 'sessions.changed').at(-1)?.payload as { rows: { key: string; dismissed: boolean }[] }
+  assert.equal(last.rows.find((r) => r.key === 't3')?.dismissed, true)
+  // 아무것도 열지 않고 알리지도 않는다 (사람이 이미 보고 있다)
+  assert.deepEqual([paramsOf(h, 'terminal.focus').length, paramsOf(h, 'workspace.open').length, alerts(h)], [0, 0, 0])
+  assert.deepEqual(worker.refusals, [])
+}, SEEN_SLOW)
+
+quick('Orca 에서 본 완료: 지나가기만 한 워크스페이스의 완료는 그대로 두고, 다시 가서 머물면 내린다', async () => {
+  const worker = await mount(twoSpaces([agent('t1', 'working', 'a')], [agent('t3', 'done', 'c')]))
+  await worker.request('sessions.get')
+  await worker.emit('workspace.changed', ctx('w1', 't1'))
+  await worker.emit('workspace.changed', ctx('w3', 't3'))
+  await pause(50)
+  await worker.emit('workspace.changed', ctx('w1', 't1')) // 머문 시간이 차기 전에 떠났다
+  await pause(LONG + 500)
+  assert.equal(await catOf(worker, 't3'), 'done')
+  await worker.emit('workspace.changed', ctx('w3', 't3'))
+  assert.equal(await untilCat(worker, 't3', 'seen', LONG + 3000), 'seen')
+}, SEEN_SLOW)
+
+quick('Orca 에서 본 완료: 보고 있는 화면에서 끝난 세션은 머물러도 완료로 남고, 다른 워크스페이스로 옮기는 순간 확인함으로 내린다. 멈춤도 같다', async () => {
+  const worker = await mount(twoSpaces([agent('t1', 'working', 'a')], [agent('t3', 'working', 'c')]))
+  await worker.request('sessions.get')
+  await worker.emit('workspace.changed', ctx('w1', 't1'))
+  await worker.emit('agent.status.changed', { ...PANE, state: 'done', receivedAt: Date.now() })
+  await pause(WATCHED)
+  assert.equal(await catOf(worker, 't1'), 'done') // 자리를 비운 사이 끝났을 수 있다 → 그대로
+  await worker.emit('workspace.changed', ctx('w3', 't3'))
+  assert.equal(await catOf(worker, 't1'), 'seen') // 옮기는 순간
+  // 멈춤(실패로 끝난 완료)도 같다: w3 에서 끝나고, w1 로 옮기면 내린다
+  await worker.emit('agent.status.changed', { workspaceId: 'w3', workspaceListId: 'w3', paneKey: 'p3', terminalId: 't3', state: 'done', mainAgent: { state: 'done', outcome: 'failure', stateStartedAt: Date.now() }, receivedAt: Date.now() })
+  await pause(WATCHED)
+  assert.deepEqual([(await rowOf(worker, 't3'))?.stopped, await catOf(worker, 't3')], [true, 'done'])
+  await worker.emit('workspace.changed', ctx('w1', 't1'))
+  assert.equal(await catOf(worker, 't3'), 'seen')
+}, SEEN_FAST)
+
+quick('Orca 에서 본 완료: 끝나자마자(머문 시간이 차기 전에) 옮기면 완료로 남는다', async () => {
+  const worker = await mount(twoSpaces([agent('t1', 'working', 'a')], [agent('t3', 'working', 'c')]))
+  await worker.request('sessions.get')
+  await worker.emit('workspace.changed', ctx('w1', 't1'))
+  await worker.emit('agent.status.changed', { ...PANE, state: 'done', receivedAt: Date.now() })
+  await worker.emit('workspace.changed', ctx('w3', 't3'))
+  await pause(LONG + 500)
+  assert.equal(await catOf(worker, 't1'), 'done')
+}, SEEN_SLOW)
+
+quick('Orca 에서 본 완료: 탭이 여럿이면 앞에 있는 탭의 완료만 내리고, 뒤 탭의 완료는 그 탭을 앞으로 가져와 머문 뒤에 내린다', async () => {
+  let active = 'tab3'
+  const cli = fakeCli({ layout: seenTabs(() => active) })
+  try {
+    const worker = await mount(twoSpaces([agent('t1', 'working', 'a')], [agent('t3', 'done', 'c'), agent('t9', 'done', 'd')]))
+    await worker.request('sessions.get')
+    await worker.emit('workspace.changed', ctx('w1', 't1', 't2'))
+    await worker.emit('workspace.changed', ctx('w3', 't3', 't9'))
+    assert.equal(await untilCat(worker, 't3', 'seen'), 'seen')
+    await pause(DWELL * 2)
+    assert.equal(await catOf(worker, 't9'), 'done') // 뒤 탭은 본 적이 없다
+    // Orca 에서 뒤 탭을 눌렀다 (Orca 는 알려 주지 않는다 → 다음 배치 읽기에서 안다)
+    active = 'tab9'
+    TIMING.layoutFresh = 0
+    await worker.request('sessions.refresh')
+    assert.equal(await untilCat(worker, 't9', 'seen'), 'seen')
+    // 다 내린 뒤에는 배치를 더 읽지 않는다 (판단할 줄이 없다)
+    await pause(DWELL)
+    const reads = cli.count('layout')
+    await pause(DWELL * 2)
+    assert.equal(cli.count('layout'), reads)
+    assert.deepEqual(worker.refusals, [])
+  } finally {
+    CLI.run = NO_CLI
+  }
+}, SEEN_FAST)
+
+quick('Orca 에서 본 완료: 가서 머문 시간은 그 시간이 찬 뒤에 읽은 배치로 확인한다 (도착한 직후에는 앞이던 탭을 곧 뒤로 보냈으면 내리지 않는다)', async () => {
+  let active = 'tab3'
+  fakeCli({ layout: seenTabs(() => active) })
+  try {
+    const worker = await mount(twoSpaces([agent('t1', 'working', 'a')], [agent('t3', 'done', 'c'), agent('t9', 'done', 'd')]))
+    await worker.request('sessions.get')
+    await worker.emit('workspace.changed', ctx('w1', 't1', 't2'))
+    await worker.emit('workspace.changed', ctx('w3', 't3', 't9'))
+    await pause(150) // 도착한 뒤의 배치 읽기가 끝난다 (tab3 이 앞)
+    active = 'tab9' // 머문 시간이 차기 전에 다른 탭을 눌렀다 (워커는 아직 모른다)
+    assert.equal(await untilCat(worker, 't9', 'seen', LONG * 2 + 3000), 'seen') // 새로 앞에 온 탭은 그때부터 머문 뒤에 내린다
+    assert.equal(await catOf(worker, 't3'), 'done') // 잠깐 앞에 있던 탭은 본 것으로 치지 않는다
+  } finally {
+    CLI.run = NO_CLI
+  }
+}, SEEN_SLOW)
+
+quick('Orca 에서 본 완료: 워크스페이스를 옮긴 때 가진 배치 정보가 낡았으면, 새로 읽은 정보의 앞 탭만 내린다', async () => {
+  let active = 'tab3'
+  fakeCli({ layout: seenTabs(() => active) })
+  try {
+    const worker = await mount(twoSpaces([agent('t1', 'working', 'a')], [agent('t3', 'done', 'c'), agent('t9', 'done', 'd')]))
+    await worker.request('sessions.get')
+    await worker.emit('workspace.changed', ctx('w1', 't1', 't2'))
+    await pause(100) // 워크스페이스를 바꾼 뒤의 배치 읽기가 끝난다 (tab3 이 앞)
+    active = 'tab9' // 그 뒤에 w3 의 앞 탭이 바뀌었다 (워커가 가진 정보는 아직 tab3)
+    await worker.emit('workspace.changed', ctx('w3', 't3', 't9'))
+    assert.equal(await untilCat(worker, 't9', 'seen'), 'seen')
+    await pause(DWELL * 2)
+    assert.equal(await catOf(worker, 't3'), 'done')
+  } finally {
+    CLI.run = NO_CLI
+  }
+}, SEEN_FAST)
+
+quick('Orca 에서 본 완료: 뒤 탭에서 끝난 세션은 그 워크스페이스를 떠나도 완료로 남는다 (끝난 때 가진 배치 정보가 낡아 앞 탭이라고 해도)', async () => {
+  let active = 'tab1'
+  fakeCli({ layout: seenTabs(() => 'tab3', () => active) })
+  try {
+    const worker = await mount(twoSpaces([agent('t1', 'working', 'a'), agent('t2', 'working', 'b')], [agent('t3', 'working', 'c')]))
+    await worker.request('sessions.get')
+    await worker.emit('workspace.changed', ctx('w1', 't1', 't2'))
+    await pause(100) // 배치 읽기가 끝난다 (tab1 이 앞)
+    active = 'tab2' // Orca 에서 tab2 를 눌렀다 (워커는 아직 모른다)
+    await worker.emit('agent.status.changed', { ...PANE, state: 'done', receivedAt: Date.now() }) // 뒤로 간 t1 이 끝났다
+    await worker.emit('agent.status.changed', { ...PANE2, state: 'done', receivedAt: Date.now() }) // 보고 있는 t2 도 끝났다
+    await pause(WATCHED)
+    assert.deepEqual([await catOf(worker, 't1'), await catOf(worker, 't2')], ['done', 'done'])
+    await worker.emit('workspace.changed', ctx('w3', 't3', 't9'))
+    await pause(50)
+    assert.deepEqual([await catOf(worker, 't1'), await catOf(worker, 't2')], ['done', 'seen']) // 보고 있던 것만 내린다
+  } finally {
+    CLI.run = NO_CLI
+  }
+}, SEEN_FAST)
+
+quick('Orca 에서 본 완료: 보고 있던 탭에서 끝났어도 머문 시간이 차기 전에 다른 탭으로 옮겼으면, 나중에 워크스페이스를 떠나도 완료로 남는다', async () => {
+  let active = 'tab1'
+  fakeCli({ layout: seenTabs(() => 'tab3', () => active) })
+  try {
+    const worker = await mount(twoSpaces([agent('t1', 'working', 'a'), agent('t2', 'working', 'b')], [agent('t3', 'working', 'c')]))
+    await worker.request('sessions.get')
+    await worker.emit('workspace.changed', ctx('w1', 't1', 't2'))
+    await worker.emit('agent.status.changed', { ...PANE, state: 'done', receivedAt: Date.now() }) // 앞 탭 t1 이 끝났다
+    await pause(150) // 끝난 직후의 배치 읽기가 앞 탭이라고 확인해 준다
+    active = 'tab2' // 곧 tab2 를 눌렀다 (Orca 는 알려 주지 않는다)
+    await pause(LONG + 500) // 머문 시간이 찬 때 다시 읽어 보니 뒤에 있다
+    await worker.emit('workspace.changed', ctx('w3', 't3', 't9'))
+    await pause(50)
+    assert.equal(await catOf(worker, 't1'), 'done')
+  } finally {
+    CLI.run = NO_CLI
+  }
+}, SEEN_SLOW)
+
+quick('Orca 에서 본 완료: 배치가 앞 탭을 알려 주지 않으면 탭이 둘 이상인 워크스페이스에서는 가서 머물러도 내리지 않고, 알게 된 뒤에 앞 탭의 것만 내린다', async () => {
+  let active = 'tab-gone' // 읽은 어느 탭과도 맞지 않는다 → 배치는 두 탭을 모두 앞으로 둔다 (눈 표시용)
+  fakeCli({ layout: seenTabs(() => active) })
+  try {
+    const worker = await mount(twoSpaces([agent('t1', 'working', 'a')], [agent('t3', 'done', 'c'), agent('t9', 'done', 'd')]))
+    await worker.request('sessions.get')
+    await worker.emit('workspace.changed', ctx('w1', 't1', 't2'))
+    await worker.emit('workspace.changed', ctx('w3', 't3', 't9'))
+    await pause(DWELL * 3)
+    assert.deepEqual([await catOf(worker, 't3'), await catOf(worker, 't9')], ['done', 'done'])
+    // 앞 탭을 알게 됐다 (tab3)
+    active = 'tab3'
+    TIMING.layoutFresh = 0
+    await worker.request('sessions.refresh')
+    assert.equal(await untilCat(worker, 't3', 'seen'), 'seen')
+    assert.equal(await catOf(worker, 't9'), 'done')
+  } finally {
+    CLI.run = NO_CLI
+  }
+}, SEEN_FAST)
+
+quick('Orca 에서 본 완료: 머문 시간은 배치를 읽기 시작한 시각으로 확인한다 (도착 직후 시작한 느린 읽기가 머문 시간 뒤에 끝나도, 그 사이 뒤로 보낸 탭은 내리지 않는다)', async () => {
+  let active = 'tab3'
+  let delay = 0
+  let reads = 0
+  const answer = seenTabs(() => active)
+  // 읽기 시작한 때의 배치를 delay 뒤에 돌려주는 느린 orca 명령
+  CLI.run = async (args) => {
+    if (kindOf(args) === 'names') return namesFrom(answer().json)
+    if (kindOf(args) !== 'layout') return NONE
+    reads++
+    const res = answer()
+    if (delay) await pause(delay)
+    return res
+  }
+  try {
+    const worker = await mount(twoSpaces([agent('t1', 'working', 'a')], [agent('t3', 'done', 'c'), agent('t9', 'working', 'd')]))
+    await worker.request('sessions.get')
+    await worker.emit('workspace.changed', ctx('w1', 't1', 't2'))
+    await pause(100)
+    // w3 에 도착하자 곧 느린 읽기가 시작된다 (tab3 이 앞). 그 읽기가 도는 동안 tab9 를 눌렀다
+    delay = LONG + 300
+    const before = reads
+    await worker.emit('workspace.changed', ctx('w3', 't3', 't9'))
+    await until(() => reads > before)
+    delay = 0
+    active = 'tab9'
+    // 느린 읽기는 머문 시간이 지난 뒤에 끝나지만, 시작한 때(도착 직후)의 정보다 → 머문 것으로 치지 않고 새로 읽는다
+    await pause(LONG + 300 + 600)
+    assert.equal(await catOf(worker, 't3'), 'done')
+  } finally {
+    CLI.run = NO_CLI
+  }
+}, SEEN_SLOW)
+
+quick('Orca 에서 본 완료: orca 명령을 못 써 앞 탭을 모르는데 터미널이 둘 이상이면 내리지 않는다', async () => {
+  const worker = await mount(twoSpaces([agent('t1', 'working', 'a')], [agent('t3', 'done', 'c'), agent('t9', 'done', 'd')]))
+  await worker.request('sessions.get')
+  await worker.emit('workspace.changed', ctx('w1', 't1'))
+  await worker.emit('workspace.changed', ctx('w3', 't3', 't9'))
+  await pause(DWELL * 2)
+  await worker.emit('workspace.changed', ctx('w1', 't1'))
+  await pause(DWELL)
+  assert.deepEqual([await catOf(worker, 't3'), await catOf(worker, 't9')], ['done', 'done'])
+}, SEEN_FAST)
+
+quick('Orca 에서 본 완료: 채팅과 첫 터미널 탭 가운데 어느 쪽이 앞인지 모르면 둘 다 본 것으로 치고, 터미널 탭이 앞인 것이 확실하면 채팅은 완료로 남긴다', async () => {
+  let active = 'tab3'
+  fakeCli({ layout: seenTabs(() => active) })
+  try {
+    const worker = await mount(twoSpaces([agent('t1', 'working', 'a')], [agent('t3', 'done', 'c'), agent('t9', 'working', 'd'), chatAgent('sess-c', 'done')]))
+    await worker.request('sessions.get')
+    await worker.emit('workspace.changed', ctx('w1', 't1', 't2'))
+    await pause(100)
+    active = 'tab9' // 첫 탭이 아닌 터미널 탭이 앞 → 채팅은 뒤에 있는 것이 확실하다
+    await worker.emit('workspace.changed', ctx('w3', 't3', 't9'))
+    await pause(DWELL * 2)
+    assert.deepEqual([await catOf(worker, 't3'), await catOf(worker, 's:sess-c')], ['done', 'done'])
+    active = 'tab3' // 첫 터미널 탭이 앞이라고 알려 온다 (채팅이 앞일 수도 있다)
+    TIMING.layoutFresh = 0
+    await worker.request('sessions.refresh')
+    assert.equal(await untilCat(worker, 't3', 'seen'), 'seen')
+    assert.equal(await untilCat(worker, 's:sess-c', 'seen'), 'seen')
+  } finally {
+    CLI.run = NO_CLI
+  }
+}, SEEN_FAST)
+
+quick('Orca 에서 본 완료: 설정에서 끄면 내리지 않고, 켜면 그때부터 본다 (켠 때 떠 있던 완료는 떠날 때 내린다)', async () => {
+  const h = twoSpaces([agent('t1', 'working', 'a')], [agent('t3', 'done', 'c')], { prefs: { ...PREFS0, seenByViewing: false } })
+  const worker = await mount(h)
+  await worker.request('sessions.get')
+  await worker.emit('workspace.changed', ctx('w1', 't1'))
+  await worker.emit('workspace.changed', ctx('w3', 't3'))
+  await pause(DWELL * 2)
+  assert.equal(await catOf(worker, 't3'), 'done')
+  assert.equal((await worker.request('prefs.set', { key: 'seenByViewing', value: true })).seenByViewing, true)
+  await pause(WATCHED)
+  assert.equal(await catOf(worker, 't3'), 'done') // 켠 때 이미 떠 있었다 → 보고 있던 것으로 둔다
+  await worker.emit('workspace.changed', ctx('w1', 't1'))
+  assert.equal(await catOf(worker, 't3'), 'seen')
+  assert.equal((h.data().storage.prefs as { seenByViewing: boolean }).seenByViewing, true)
+}, SEEN_FAST)
+
+quick('Orca 에서 본 완료: 가서 머무는 도중에 설정을 끄면 내리지 않는다', async () => {
+  const worker = await mount(twoSpaces([agent('t1', 'working', 'a')], [agent('t3', 'done', 'c')]))
+  await worker.request('sessions.get')
+  await worker.emit('workspace.changed', ctx('w1', 't1'))
+  await worker.emit('workspace.changed', ctx('w3', 't3'))
+  await worker.request('prefs.set', { key: 'seenByViewing', value: false })
+  await pause(LONG + 500)
+  assert.equal(await catOf(worker, 't3'), 'done')
+}, SEEN_SLOW)
+
+quick('Orca 에서 본 완료: 보고 있는 워크스페이스를 아직 모르면(알림을 받기 전) 아무것도 내리지 않는다', async () => {
+  const worker = await mount(twoSpaces([agent('t1', 'done', 'a')], [agent('t3', 'done', 'c')]))
+  await worker.request('sessions.get')
+  await pause(DWELL * 2)
+  assert.deepEqual([await catOf(worker, 't1'), await catOf(worker, 't3')], ['done', 'done'])
+  // 처음 알게 된 때 떠 있던 완료는 보고 있던 것으로 둔다 (Orca 를 막 켰을 때). 다른 곳으로 옮기면 내린다
+  await worker.emit('workspace.changed', ctx('w1', 't1'))
+  await pause(WATCHED)
+  assert.equal(await catOf(worker, 't1'), 'done')
+  await worker.emit('workspace.changed', ctx('w3', 't3'))
+  assert.equal(await catOf(worker, 't1'), 'seen')
+  assert.equal(await untilCat(worker, 't3', 'seen'), 'seen')
+}, SEEN_FAST)
+
+quick('Orca 에서 본 완료: 처음 알게 된 워크스페이스라도 알게 된 직후 떠나면 완료로 남는다 (모르던 시간은 머문 시간이 아니다)', async () => {
+  const worker = await mount(twoSpaces([agent('t1', 'done', 'a')], [agent('t3', 'working', 'c')]))
+  await worker.request('sessions.get')
+  await pause(LONG + 300) // 보고 있는 워크스페이스를 모르는 채로 머문 시간보다 오래 지났다
+  await worker.emit('workspace.changed', ctx('w1', 't1'))
+  await worker.emit('workspace.changed', ctx('w3', 't3'))
+  await pause(100)
+  assert.equal(await catOf(worker, 't1'), 'done')
+}, SEEN_SLOW)
+
+quick('Orca 에서 본 완료: 워크스페이스를 옮긴 때 돌고 있던 배치 읽기(옮기기 전에 시작)는 믿지 않고, 그 읽기가 끝난 뒤 한 번 더 읽는다', async () => {
+  let active = 'tab3'
+  let delay = 0
+  let reads = 0
+  const answer = seenTabs(() => active)
+  // 읽기 시작한 때의 배치를 delay 뒤에 돌려주는 느린 orca 명령
+  CLI.run = async (args) => {
+    if (kindOf(args) === 'names') return namesFrom(answer().json)
+    if (kindOf(args) !== 'layout') return NONE
+    reads++
+    const res = answer()
+    if (delay) await pause(delay)
+    return res
+  }
+  try {
+    const worker = await mount(twoSpaces([agent('t1', 'working', 'a')], [agent('t3', 'working', 'c'), agent('t9', 'done', 'd')]))
+    await worker.request('sessions.get')
+    await worker.emit('workspace.changed', ctx('w1', 't1', 't2'))
+    await pause(100)
+    // 느린 읽기가 시작된 뒤(tab3 이 앞) w3 의 앞 탭이 tab9 로 바뀌고, 곧 w3 으로 옮겼다
+    delay = 300
+    TIMING.layoutFresh = 0
+    const before = reads
+    const slow = worker.request('sessions.refresh')
+    await until(() => reads > before)
+    TIMING.layoutFresh = REAL_TIMING.layoutFresh // 이 뒤의 sync 는 실제처럼 방금 읽은 배치를 다시 읽지 않는다
+    active = 'tab9'
+    delay = 0
+    await worker.emit('workspace.changed', ctx('w3', 't3', 't9'))
+    assert.equal(await untilCat(worker, 't9', 'seen'), 'seen') // 다음 sync(20초 뒤)를 기다리지 않는다
+    await slow
+  } finally {
+    CLI.run = NO_CLI
+  }
+}, SEEN_FAST)
+
+quick('Orca 에서 본 완료: 워커를 멈추면 머문 시간을 기다리던 판단도 멈춘다 (배치를 더 읽지 않는다)', async () => {
+  const cli = fakeCli({ layout: seenTabs(() => 'tab3') })
+  try {
+    const worker = await mount(twoSpaces([agent('t1', 'working', 'a')], [agent('t3', 'done', 'c'), agent('t9', 'done', 'd')]))
+    await worker.request('sessions.get')
+    await worker.emit('workspace.changed', ctx('w1', 't1', 't2'))
+    await worker.emit('workspace.changed', ctx('w3', 't3', 't9'))
+    await pause(100) // 도착한 뒤의 배치 읽기가 끝난다. 머문 시간이 차면 한 번 더 읽을 차례다
+    const reads = cli.count('layout')
+    await worker.deactivate()
+    await pause(DWELL * 2)
+    assert.equal(cli.count('layout'), reads)
+  } finally {
+    CLI.run = NO_CLI
+  }
+}, SEEN_FAST)

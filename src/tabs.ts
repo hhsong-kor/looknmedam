@@ -19,8 +19,11 @@ export type Pane = {
   leafId: string
   /** 같은 탭의 터미널 id (자기 포함). 2개 이상이면 창을 나눈 탭 */
   tabPanes: string[]
-  /** 그 탭이 자기 묶음에서 앞에 있는 터미널 탭인가 */
+  /** 그 탭이 자기 묶음에서 앞에 있는 터미널 탭인가. 앞 탭을 모르면 참으로 둔다 (frontKnown 이 거짓) */
   front: boolean
+  /** front 가 Orca 가 알려 준 값인가. 거짓이면 그 묶음의 앞 탭을 몰라(activeTabId 가 없거나 읽은 탭과 맞지 않음, 탭 id 없음) 앞으로 둔 것이다.
+   *  눈 표시는 그래도 되지만(뒤인 것이 확실한 것만 옅게), '확실히 떠 있다'고 할 근거로 쓰면 안 된다 */
+  frontKnown: boolean
   /** 이 창의 워크스페이스에서 보이는 탭이 터미널 탭인 것이 확실한가 (= 채팅·파일·브라우저 탭은 뒤에 있다).
    *  Orca(1.4.313 의 배치 만들기 기준)는 배치에 터미널 탭만 담고, 채팅·파일·브라우저 탭이 앞이면 그 묶음의 첫 터미널 탭을 앞이라고 알려 준다.
    *  그래서 탭 묶음이 하나이고 첫 탭이 아닌 터미널 탭이 앞일 때만 참이다. 묶음이 둘 이상이면 다른 묶음의 첫 탭 자리에서 채팅이 앞일 수 있어 거짓.
@@ -93,6 +96,7 @@ export function parseLayout(json: unknown): Layout | null {
       const sure = groups.length === 1 && active !== null && !!tabs[0]?.tabId && active !== tabs[0].tabId
       for (const { tabId, title, found } of tabs) {
         const ids = found.map((p) => p.handle as string)
+        const known = active !== null && !!tabId
         for (const p of found) {
           out.set(p.handle as string, {
             tabId,
@@ -101,7 +105,8 @@ export function parseLayout(json: unknown): Layout | null {
             liveTitle: text(p.title),
             leafId: typeof p.leafId === 'string' ? p.leafId : '',
             tabPanes: ids,
-            front: active === null || !tabId || tabId === active,
+            front: !known || tabId === active,
+            frontKnown: known,
             sure
           })
         }

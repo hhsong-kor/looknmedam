@@ -12,7 +12,7 @@ const D: Diagnostics = {
   untitled: 2,
   lastSyncSec: 12,
   failed: 0,
-  settings: { keepDays: 7, notifyWaiting: true, notifyDone: false },
+  settings: { keepDays: 7, notifyWaiting: true, notifyDone: false, seenByViewing: true },
   errors: ['14:02:11 세션 제목을 읽지 못함: timeout'],
   tabs: 'ok'
 }
@@ -54,6 +54,16 @@ test('본문: orca 명령으로 탭 정보를 읽었는지 한 줄 (네 언어, 
     assert.ok(w.label && w.ok && w.none && w.error, lang)
     assert.ok(issueBody({ ...D, tabs: 'error' }, { os: 'Linux', lang }).includes(`| ${w.label} | ${w.error} |`), lang)
   }
+})
+
+test('본문: 설정 줄에 Orca 에서 본 완료 확인을 켰는지도 적는다 (네 언어)', () => {
+  const line = (lang: 'en' | 'ko' | 'zh' | 'ja', on: boolean) =>
+    issueBody({ ...D, settings: { ...D.settings, seenByViewing: on } }, { os: 'macOS', lang }).split('\n').find((l) => l.startsWith(`| ${WORDS[lang].labels.settings} |`)) ?? ''
+  assert.equal(line('ko', true), '| 설정 | 보관 7일 · 승인 알림 켬 · 완료 알림 끔 · Orca에서 본 완료 확인 켬 |')
+  assert.equal(line('ko', false), '| 설정 | 보관 7일 · 승인 알림 켬 · 완료 알림 끔 · Orca에서 본 완료 확인 끔 |')
+  assert.equal(line('en', true), '| Settings | keep 7 days · approval alert on · done alert off · seen by viewing on |')
+  assert.equal(line('en', false), '| Settings | keep 7 days · approval alert on · done alert off · seen by viewing off |')
+  for (const lang of ['zh', 'ja'] as const) assert.notEqual(line(lang, true), line(lang, false), lang)
 })
 
 test('주소: 새 이슈 화면에 제목·본문을 담고, 길면 오래된 오류부터 뺀다', () => {
