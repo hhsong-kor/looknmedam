@@ -180,9 +180,14 @@ export default function activate(orca: OrcaWorkerApi): void {
   let updateNotice: string | null = null
   /** 마지막으로 이벤트가 그 줄을 바꾼 시점의 sync 세대 */
   const touchedGen = new Map<string, number>()
-  /** 줄이 아직 완료가 아닐 때(서브에이전트가 돈다) 먼저 알려 온 메인 에이전트의 판정 (true = 실패·중단). 그 줄이 완료가 될 때 쓴다:
-   *  다 끝난 완료에는 판정이 다시 실리지 않을 수 있다. 메인 에이전트가 다시 일하면(새 턴) 버리고, 완료가 되면 쓰고 버린다 */
+  /** 이벤트가 알려 온 메인 에이전트의 판정 가운데 아직 어느 완료에도 쓰지 않은 것 (true = 실패·중단). 그 줄이 새로 완료가 될 때 쓰고 버린다:
+   *  - 줄이 아직 완료가 아닐 때(서브에이전트가 돈다) 먼저 온 판정: 다 끝난 완료에는 판정이 다시 실리지 않을 수 있다
+   *  - 이미 완료인 줄에 온 판정: 작업 중 이벤트를 놓친 새 완료의 것일 수 있다 (목록의 완료 시각이 앞으로 가면 그때 쓴다)
+   *  메인 에이전트가 다시 일하거나 줄이 완료에서 벗어나면(새 턴) 버린다 */
   const mainVerdicts = new Map<string, boolean>()
+  /** 목록이 마지막으로 알려 준 그 줄의 완료 시각 (stateStartedAt). 다음 목록의 완료 시각이 이보다 뒤면 그 사이 다시 일하고 새로 끝난 것이다
+   *  (작업 중 이벤트를 받지 못했다). 줄이 완료가 아닌 상태로 보이면 지운다 */
+  const listedDone = new Map<string, number>()
   /** 승인 대기 중인 줄을 화면으로 본 결과 (아래 '허용한 뒤 다시 일하는지') */
   const waits = new Map<string, Wait>()
   /** 승인 대기 화면을 마지막으로 읽은 시각 (오래 이어진 대기는 드물게 읽는다) */
@@ -428,10 +433,12 @@ export default function activate(orca: OrcaWorkerApi): void {
       .catch(() => {})
   }
 
-  /** 상태 하나를 반영하고, 사람이 봐야 하는 상태로 새로 바뀌었으면 알린다 */
-  const apply = (next: Row) => {
+  /** 상태 하나를 반영하고, 사람이 봐야 하는 상태로 새로 바뀌었으면 알린다.
+   *  fresh = 상태는 그대로 완료인데 그 사이 다시 일하고 새로 끝난 완료다 (목록의 완료 시각으로 안다) → 상태가 바뀐 것과 같이 다룬다 */
+  const apply = (next: Row, fresh = false) => {
     const prev = rows.get(next.key)
-    const changed = !prev || prev.state !== next.state
+    const changed = !prev || prev.state !== next.state || fresh
+    if (next.state !== 'done') listedDone.delete(next.key)
     if (prev && changed && unloaded.size) turned.add(next.key)
     // Orca 가 승인 대기가 아니라고 하거나 새로 승인 대기가 됐으면, 화면으로 한 추정은 버리고 처음부터 다시 본다
     // (작업 중으로 바꿔 둔 줄에 다시 온 승인 대기 이벤트는 여기까지 오지 않는다: 이벤트 처리에서 화면부터 다시 본다)
@@ -447,7 +454,7 @@ export default function activate(orca: OrcaWorkerApi): void {
     // 완료로 바뀌는 줄에 판정이 없으면, 서브에이전트가 도는 동안 먼저 받아 둔 메인 에이전트의 판정을 쓴다 (mainVerdicts)
     if (next.state === 'done') {
       isStopped = next.stopped ?? (prev ? (changed ? mainVerdicts.get(next.key) === true : prev.stopped === true) : stops.has(next.key))
-      mainVerdicts.delete(next.key)
+      if (changed) mainVerdicts.delete(next.key)
     }
     // Orca 는 undefined 값이 든 응답을 "JSON 이 아님"으로 거절한다 → 값이 없는 필드는 아예 넣지 않는다
     const { chat: _c, preview: _p, background: _b, stopped: _s, ...base } = next
@@ -456,7 +463,7 @@ export default function activate(orca: OrcaWorkerApi): void {
     const background = changed ? undefined : prev?.background // 백그라운드 판정도 상태가 바뀌면 다시
     // × 로 지운 세션은 다시 일하면 다시 보인다: 상태가 바뀌었거나, 처음 보는 줄(재시작 직후)인데 완료가 아니면 숨김을 푼다.
     // 처음 보는 완료 줄은 저장한 숨김을 따르고, 지운 뒤에 새로 끝난 것인지는 목록을 읽을 때 가린다 (settleMarks)
-    if ((prev ? prev.state !== next.state : next.state !== 'done') && hidden.delete(next.key)) saveHidden()
+    if ((prev ? changed : next.state !== 'done') && hidden.delete(next.key)) saveHidden()
     const row: Row = {
       ...base,
       ...(chat ? { chat: true } : {}),
@@ -478,7 +485,8 @@ export default function activate(orca: OrcaWorkerApi): void {
       stops.set(row.key, Math.max(Date.now(), row.since))
     }
     if (ready) {
-      const kind = notifyKind(prev?.state, row.state, row.stopped === true, prev?.stopped === true)
+      // 새로 끝난 완료(fresh)는 일하다 끝난 것으로 알린다
+      const kind = notifyKind(fresh ? 'working' : prev?.state, row.state, row.stopped === true, prev?.stopped === true)
       // 이미 확인했거나 × 로 지운 완료에 판정이 뒤늦게 붙은 것은 알리지 않는다 (상태가 바뀌어 들어온 줄은 위에서 그 표시가 풀려 있다)
       const handled = row.state === 'done' && !changed && (row.dismissed || hidden.has(row.key))
       if (kind && !handled) void notify(kind, row)
@@ -489,6 +497,7 @@ export default function activate(orca: OrcaWorkerApi): void {
     rows.delete(key)
     touchedGen.delete(key)
     mainVerdicts.delete(key)
+    listedDone.delete(key)
     previewed.delete(key)
     waits.delete(key)
     waitReadAt.delete(key)
@@ -1260,16 +1269,25 @@ export default function activate(orca: OrcaWorkerApi): void {
           rows.set(key, { ...prev, ...meta, ...(chat ? { chat: true } : {}) })
           continue
         }
-        apply({
-          key,
-          terminalId: a.terminalId ?? null, // 빠져 오면 undefined 가 되어 Orca 가 응답을 거절한다
-          workspaceId: wsId,
-          ...meta,
-          state: a.state,
-          since: a.stateStartedAt,
-          dismissed: false,
-          chat
-        })
+        // 목록이 앞서 알려 준 완료보다 뒤에 시작된 완료 = 그 사이 다시 일하고 새로 끝났다 (작업 중 이벤트를 받지 못했다) → 확인함·×·멈춤을 풀고 새 완료로 올린다.
+        // 두 시각 모두 Orca 가 그 세션에 적은 것이라 서로 견줄 수 있다 (이벤트를 받은 시각이나 이 컴퓨터의 시계와는 견주지 않는다: 원격 세션은 시계가 다르다)
+        const listedAt = listedDone.get(key)
+        const fresh = a.state === 'done' && listedAt !== undefined && a.stateStartedAt > listedAt
+        if (a.state === 'done') listedDone.set(key, a.stateStartedAt)
+        else if (prev?.state === 'done') mainVerdicts.delete(key) // 다시 일한다 → 앞 완료에 온 판정은 버린다
+        apply(
+          {
+            key,
+            terminalId: a.terminalId ?? null, // 빠져 오면 undefined 가 되어 Orca 가 응답을 거절한다
+            workspaceId: wsId,
+            ...meta,
+            state: a.state,
+            since: a.stateStartedAt,
+            dismissed: false,
+            chat
+          },
+          fresh
+        )
       }
     }
     const gone: Candidate[] = []
@@ -1495,9 +1513,9 @@ export default function activate(orca: OrcaWorkerApi): void {
     // 메인 에이전트가 실패·중단으로 끝났는지 (합친 상태가 완료일 때 '멈춤'으로 보인다). 판정이 안 실렸으면 undefined
     // 판정이 안 실린 완료인데 이 pane 의 줄이 실패로 멈춰 있었으면 그 판정을 잇는다 (wasStopped)
     const verdict = stopVerdict(e.mainAgent) ?? (wasStopped && e.state === 'done' ? true : undefined)
-    // 메인 에이전트가 다시 일하면 앞 턴의 판정은 버리고, 판정이 실려 왔으면 적어 둔다 (줄이 완료가 될 때 apply 가 쓴다)
-    if (e.mainAgent && e.mainAgent.state !== 'done') mainVerdicts.delete(key)
-    else if (verdict !== undefined) mainVerdicts.set(key, verdict)
+    // 메인 에이전트가 다시 일하거나 줄이 완료에서 벗어나면(새 턴) 앞의 판정은 버리고, 판정이 실려 왔으면 적어 둔다 (줄이 새로 완료가 될 때 apply 가 쓴다)
+    if ((e.mainAgent && e.mainAgent.state !== 'done') || (prev?.state === 'done' && e.state !== 'done')) mainVerdicts.delete(key)
+    if (verdict !== undefined) mainVerdicts.set(key, verdict)
     // 화면을 보고 작업 중으로 바꿔 둔 줄에 승인 대기가 또 왔다. Orca 는 훅이 올 때마다 상태를 그대로 다시 알리므로
     // (허용한 도구가 도는 동안의 서브에이전트·병렬 도구 훅 등) 이 이벤트만으로는 새 승인인지 알 수 없고,
     // 이벤트에는 그 대기가 시작된 시각도 없다 → 상태는 그대로 두고 화면을 바로 다시 본다.
