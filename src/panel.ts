@@ -568,8 +568,19 @@ function render(): void {
   }
 }
 
-function apply(snap: Snapshot): void {
-  if (snap.rev < rev) return // 늦게 도착한 옛 목록
+/** 받아 둔 목록을 화면에 그린다. 목록을 실제로 그렸으면 true.
+ *  목록 모양을 아직 못 읽었으면 목록은 그리지 못하고 false 다 (읽히면 그때 그린다: 맨 아래 layoutReads 를 기다리는 곳).
+ *  sessionReads 는 true 인 때에만 제대로 온 것으로 친다 (기다리던 다시 읽기를 버리고, 그 전에 시작한 읽기의 실패를 알리지 않는다).
+ *  그리다 예외가 나면 여기서 끝나지 않아, 그 목록은 실패로 남는다 (오류 글씨, 다시 읽기) */
+function paint(): boolean {
+  $('err').style.display = 'none'
+  render()
+  return layoutReady
+}
+
+/** 받은 목록을 넣고 그린다. 목록을 실제로 그렸는지를 돌려준다 (늦게 도착한 옛 목록은 그리지 않는다 → false) */
+function apply(snap: Snapshot): boolean {
+  if (snap.rev < rev) return false // 늦게 도착한 옛 목록: 건너뛴다 (제대로 온 것으로 치지 않는다. 맞춰 둔 다시 읽기가 남는다)
   rev = snap.rev
   rows = snap.rows
   counts = snap.counts
@@ -578,9 +589,7 @@ function apply(snap: Snapshot): void {
   // 칸에서 빠진 세션의 '열지 못함' 표시는 버린다
   for (const id of [...reopenFailed]) if (!closed?.some((c) => c.sessionId === id)) reopenFailed.delete(id)
   loaded = true
-  $('err').style.display = 'none'
-  render()
-  sessionReads.applied() // 목록을 다 그렸다: 기다리던 다시 읽기를 버린다 (또 실패해 이 목록 위에 오류를 띄우지 않게). 그리다 예외가 나면 여기 오지 않아, 그 읽기는 실패로 남는다 (오류 글씨, 다시 읽기)
+  return paint()
 }
 
 /** 업데이트 소식 줄을 닫는다 (새로워진 점이면 그 버전의 릴리스 노트를 먼저 연다). 화면에서 먼저 빼고 워커에 알린다.
@@ -612,7 +621,9 @@ async function report(): Promise<void> {
 }
 
 /** 목록을 읽는다. 못 읽으면 알리고 잠시 뒤 저절로 다시 읽는다 (새로 고침 버튼이 없다). 읽히면 apply 가 알림을 지운다.
- *  워커의 알림(sessions.changed)으로 온 목록도 apply 가 그리며, 그때 기다리던 다시 읽기는 버린다 */
+ *  워커의 알림(sessions.changed)으로 온 목록도 같은 길(sessionReads.draw → apply)로 그리며, 목록을 실제로 그린 때에 기다리던 다시 읽기를 버린다.
+ *  어느 길로 온 목록이든 그리다가 예외가 나면 알리고 다시 읽는다 (화면이 옛 목록에 조용히 멈추지 않게).
+ *  목록 모양을 기다리다 나중에 그리는 첫 화면도 같은 길(sessionReads.guard)로 감싼다 */
 const sessionReads = retryRead(() => orca.plugin.request('sessions.get'), apply, (e) => {
   $('err').textContent = m.loadError((e as Error).message)
   $('err').style.display = 'block'
@@ -687,6 +698,7 @@ function renderChar(): void {
 function openChar(): void {
   setScroll = window.scrollY
   setOpen = true
+  if (!prefs) void loadPrefs() // 보관·알림을 아직 못 받았다 (워커가 저장해 둔 설정을 못 읽는 동안에는 답하지 않는다) → 열 때마다 다시 읽어 본다
   render()
   window.scrollTo(0, 0)
   document.querySelector<HTMLElement>('#setClose')?.focus()
@@ -1271,7 +1283,7 @@ document.addEventListener('keydown', (ev) => {
   }
 })
 
-orca.plugin.on('sessions.changed', apply)
+orca.plugin.on('sessions.changed', sessionReads.draw)
 // 살아 있다고 워커에 알린다. Orca 가 패널을 '응답 없음'으로 멈추면 이 신호가 끊기고,
 // 워커는 상태 표시줄을 눌렀을 때 사이드바를 닫았다 열어 패널을 다시 띄운다
 const mountedAt = Date.now()
@@ -1290,7 +1302,12 @@ void loadView()
 void settledWithin(layoutReads.run(), LAYOUT_WAIT_MS).then(() => {
   if (layoutReady) return
   layoutReady = true
-  render()
+  // 받아 둔 목록을 여기서 처음 그린다 → 읽기·알림으로 온 목록과 같은 길로 감싼다 (그리다 예외가 나면 오류 글씨와 다시 읽기로 이어진다)
+  sessionReads.guard(() => {
+    if (loaded) return paint()
+    render()
+    return false // 목록을 아직 못 받았다: 그린 것이 아니다
+  })
 })
 void foldMem.load()
 // 보관·알림: 다른 패널에서 바꾼 값도 따라간다 (워커가 저장소에 쓰면 아래 구독으로 다시 읽는다)
