@@ -11,7 +11,7 @@ const NO_CLI = async (): Promise<CliResult> => ({ ok: false, reason: 'none', mes
 CLI.run = NO_CLI
 
 test('프로젝트 이름: Orca 가 준 project 만 쓰고, 없으면 비워 둔다', () => {
-  assert.equal(projectOf({ project: ' gbike-core-api-server ' }), 'gbike-core-api-server')
+  assert.equal(projectOf({ project: ' acme-api-server ' }), 'acme-api-server')
   assert.equal(projectOf({ project: null }), '')
   assert.equal(projectOf({}), '')
 })
