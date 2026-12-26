@@ -484,10 +484,11 @@ function fitHeads(): void {
 /** 제목 줄이 한 줄에 들어가게 '완료 모두 확인'의 글자를 고른다: 긴 글자 → 짧은 글자 → 그림만 */
 function fitTitles(): void {
   for (const row of $('list').querySelectorAll<HTMLElement>('.sec:has(#dismissAll)')) {
+    const last = row.lastElementChild as HTMLElement
+    const room = row.clientWidth - parseFloat(getComputedStyle(row).paddingRight)
     for (const level of ['full', 'short', 'icon']) {
       for (const name of ['short', 'icon']) row.classList.toggle(name, name === level)
-      const end = row.getBoundingClientRect().right - parseFloat(getComputedStyle(row).paddingRight)
-      if ((row.lastElementChild as HTMLElement).getBoundingClientRect().right <= end + 0.5) break
+      if (last.offsetLeft + last.offsetWidth <= room + 1) break // 정수로 반올림된 값이라 1px 까지는 같은 것으로 본다
     }
   }
 }
