@@ -193,6 +193,9 @@ export default function activate(orca: OrcaWorkerApi): void {
   /** 목록이 마지막으로 알려 준 그 줄의 완료 시각 (stateStartedAt). 다음 목록의 완료 시각이 이보다 뒤면 그 사이 다시 일하고 새로 끝난 것이다
    *  (작업 중 이벤트를 받지 못했다). 줄이 완료가 아닌 상태로 보이면 지운다 */
   const listedDone = new Map<string, number>()
+  /** 완료인 줄에 뒤늦게 온 실패 판정으로 이미 멈춤을 알린 줄. 그 판정이 작업 중 이벤트를 놓친 새 완료의 것이었으면, 목록이 그 완료를 새 완료로
+   *  확인할 때(fresh) 같은 멈춤을 또 알리게 된다 → 그때 한 번 건너뛴다. 줄이 완료에서 벗어나면 지운다 */
+  const toldStop = new Set<string>()
   /** 승인 대기 중인 줄을 화면으로 본 결과 (아래 '허용한 뒤 다시 일하는지') */
   const waits = new Map<string, Wait>()
   /** 승인 대기 화면을 마지막으로 읽은 시각 (오래 이어진 대기는 드물게 읽는다) */
@@ -445,7 +448,10 @@ export default function activate(orca: OrcaWorkerApi): void {
   const apply = (next: Row, fresh = false) => {
     const prev = rows.get(next.key)
     const changed = !prev || prev.state !== next.state || fresh
-    if (next.state !== 'done') listedDone.delete(next.key)
+    if (next.state !== 'done') {
+      listedDone.delete(next.key)
+      toldStop.delete(next.key)
+    }
     if (prev && changed && unloaded.size) turned.add(next.key)
     if (next.stopped !== undefined && unloaded.size) judged.add(next.key)
     // Orca 가 승인 대기가 아니라고 하거나 새로 승인 대기가 됐으면, 화면으로 한 추정은 버리고 처음부터 다시 본다
@@ -497,7 +503,10 @@ export default function activate(orca: OrcaWorkerApi): void {
       const kind = notifyKind(fresh ? 'working' : prev?.state, row.state, row.stopped === true, prev?.stopped === true)
       // 이미 확인했거나 × 로 지운 완료에 판정이 뒤늦게 붙은 것은 알리지 않는다 (상태가 바뀌어 들어온 줄은 위에서 그 표시가 풀려 있다)
       const handled = row.state === 'done' && !changed && (row.dismissed || hidden.has(row.key))
-      if (kind && !handled) void notify(kind, row)
+      // 새 완료(fresh)의 멈춤을 그 완료의 이벤트가 이미 알렸으면 또 알리지 않는다 (확인함·× 라서 그때 알리지 못했으면 여기서 알린다)
+      const told = fresh && toldStop.delete(row.key) && kind === 'stopped'
+      if (kind && !handled && !told) void notify(kind, row)
+      if (kind === 'stopped' && !changed && !handled) toldStop.add(row.key)
     }
   }
 
@@ -506,6 +515,7 @@ export default function activate(orca: OrcaWorkerApi): void {
     touchedGen.delete(key)
     mainVerdicts.delete(key)
     listedDone.delete(key)
+    toldStop.delete(key)
     previewed.delete(key)
     waits.delete(key)
     waitReadAt.delete(key)

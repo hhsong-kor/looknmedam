@@ -4849,3 +4849,67 @@ test('저장해 둔 기록: 못 읽은 동안 성공 판정을 받은 완료에�
   assert.deepEqual(worker.refusals, [])
   await worker.deactivate()
 })
+
+test('작업 시작 이벤트를 놓친 실패: 완료 이벤트가 이미 알린 멈춤을, 목록이 그 완료를 새 완료로 확인할 때 또 알리지 않는다', async () => {
+  const list = [agent('t1', 'done', '작업', T0 - 60_000)]
+  const h = host(list)
+  const worker = await mountWorker(main, { host: h })
+  await worker.request('sessions.get')
+  // 다시 일하고 실패로 끝났다: 작업 중 이벤트는 받지 못했고 완료 이벤트만 왔다
+  await worker.emit('agent.status.changed', { ...pane(1), state: 'done', receivedAt: T0 + 1000, mainAgent: ended('failure', T0 + 1000) })
+  await wait()
+  assert.deepEqual(paramsOf(h, 'notifications.show').map((p) => p.title), ['멈춤 — my-app'])
+  list[0] = agent('t1', 'done', '작업', T0 + 1000)
+  const snap = await worker.request('sessions.refresh')
+  assert.deepEqual(snap.rows.map((r) => [r.key, r.state, !!r.stopped, r.dismissed]), [['t1', 'done', true, false]])
+  await wait()
+  assert.deepEqual(paramsOf(h, 'notifications.show').map((p) => p.title), ['멈춤 — my-app'])
+  assert.deepEqual(worker.refusals, [])
+  await worker.deactivate()
+})
+
+test('작업 시작 이벤트를 놓친 실패: 확인함이라 완료 이벤트 때 알리지 못한 멈춤은, 목록이 새 완료로 확인할 때 한 번 알린다', async () => {
+  const list = [agent('t1', 'done', '작업', T0 - 60_000)]
+  const h = host(list)
+  const worker = await mountWorker(main, { host: h })
+  await worker.request('sessions.get')
+  await worker.request('session.dismiss', { key: 't1' })
+  await worker.emit('agent.status.changed', { ...pane(1), state: 'done', receivedAt: T0 + 1000, mainAgent: ended('failure', T0 + 1000) })
+  await wait()
+  assert.equal(paramsOf(h, 'notifications.show').length, 0) // 확인한 완료에 붙은 판정은 알리지 않는다
+  list[0] = agent('t1', 'done', '작업', T0 + 1000)
+  const snap = await worker.request('sessions.refresh')
+  assert.deepEqual(snap.rows.map((r) => [r.key, r.state, !!r.stopped, r.dismissed]), [['t1', 'done', true, false]])
+  await wait()
+  assert.deepEqual(paramsOf(h, 'notifications.show').map((p) => p.title), ['멈춤 — my-app'])
+  assert.deepEqual(worker.refusals, [])
+  await worker.deactivate()
+})
+
+test('작업 시작 이벤트를 놓친 실패: 앞서 알린 멈춤이 있었어도, 그 뒤 다시 일한 줄의 새 멈춤은 건너뛰지 않는다 (확인함이라 못 알렸으면 목록이 확인할 때 알린다)', async () => {
+  const list = [agent('t1', 'done', '작업', T0 - 60_000)]
+  const h = host(list)
+  const worker = await mountWorker(main, { host: h })
+  await worker.request('sessions.get')
+  // 완료인 줄에 실패 판정이 뒤늦게 붙어 멈춤을 알렸다
+  await worker.emit('agent.status.changed', { ...pane(1), state: 'done', receivedAt: T0 - 50_000, mainAgent: ended('failure', T0 - 60_000) })
+  await wait()
+  assert.deepEqual(paramsOf(h, 'notifications.show').map((p) => p.title), ['멈춤 — my-app'])
+  // 다시 일하고 성공으로 끝났다 (이벤트를 모두 받았다). 그 완료를 확인했다
+  await worker.emit('agent.status.changed', { ...pane(1), state: 'working', receivedAt: T0 - 40_000 })
+  await worker.emit('agent.status.changed', { ...pane(1), state: 'done', receivedAt: T0 - 30_000, mainAgent: ended('success', T0 - 30_000) })
+  list[0] = agent('t1', 'done', '작업', T0 - 30_000)
+  await worker.request('sessions.refresh')
+  await worker.request('session.dismiss', { key: 't1' })
+  // 또 일하고 실패로 끝났다: 작업 중 이벤트는 받지 못했고 완료 이벤트만 왔다 (확인한 완료에 붙은 판정이라 알리지 않는다)
+  await worker.emit('agent.status.changed', { ...pane(1), state: 'done', receivedAt: T0 + 1000, mainAgent: ended('failure', T0 + 1000) })
+  await wait()
+  assert.deepEqual(paramsOf(h, 'notifications.show').map((p) => p.title), ['멈춤 — my-app'])
+  list[0] = agent('t1', 'done', '작업', T0 + 1000)
+  const snap = await worker.request('sessions.refresh')
+  assert.deepEqual(snap.rows.map((r) => [r.key, r.state, !!r.stopped, r.dismissed]), [['t1', 'done', true, false]])
+  await wait()
+  assert.deepEqual(paramsOf(h, 'notifications.show').map((p) => p.title), ['멈춤 — my-app', '멈춤 — my-app'])
+  assert.deepEqual(worker.refusals, [])
+  await worker.deactivate()
+})
