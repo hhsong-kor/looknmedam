@@ -170,15 +170,6 @@ export default function activate(orca: OrcaWorkerApi): void {
   const paneHeard = new Map<string, number>()
   /** 목록 키 → 마지막으로 알게 된 세션 id (/clear 하면 바뀐다). 터미널이 닫혔을 때 다시 열 세션을 고르는 데 쓴다 */
   const lastSession = new Map<string, string>()
-  /** 터미널 id 도 세션 id 도 없이 목록에 올라온 줄의 key (Orca 가 id 를 주지 않은 채팅). key 가 워크스페이스와 에이전트 종류뿐이고
-   *  이벤트에는 pane 뿐이라 둘을 이을 값이 없다 → 그 워크스페이스에 이런 줄이 하나뿐일 때만 잇는다 (freeAnon) */
-  const anon = new Set<string>()
-  /** 그 워크스페이스에서 아직 어느 pane 과도 잇지 않은 id 없는 줄의 key 들. 하나면 그 줄이고, 둘 이상이면 어느 줄인지 가릴 수 없다 */
-  const freeAnon = (workspaceId: string | null | undefined): string[] => {
-    if (!workspaceId) return []
-    const linked = new Set(paneAlias.values())
-    return [...anon].filter((k) => !linked.has(k) && rows.get(k)?.workspaceId === workspaceId)
-  }
   /** 최근에 닫은 세션 (storage 'closed'). 새로 닫은 것이 맨 앞 */
   let closed: Closed[] = []
   /** 업데이트 소식을 띄울 버전 (시작할 때 정한다, 닫으면 null). src/update.ts */
@@ -528,7 +519,6 @@ export default function activate(orca: OrcaWorkerApi): void {
     for (const [k, v] of sessionAlias) if (v === key) sessionAlias.delete(k)
     lastSession.delete(key)
     chatPanes.delete(key)
-    anon.delete(key)
   }
 
   /** 목록에서 빠지는 줄이 '다시 열 수 있게 닫힌 세션'의 후보인가: 터미널 줄(채팅 아님), 세션 id 를 알고,
@@ -1237,17 +1227,8 @@ export default function activate(orca: OrcaWorkerApi): void {
         continue
       }
       if (stopped) return
-      /** id 없는 줄의 key 가 이 워크스페이스에서 몇 번 나왔는가 */
-      const nth = new Map<string, number>()
       for (const a of agents) {
-        let key = a.terminalId ?? (a.sessionId ? `s:${a.sessionId}` : `${workspaceId ?? 'focused'}:${a.agent ?? '?'}`)
-        if (!a.terminalId && !a.sessionId) {
-          // 같은 종류가 여럿이면 뒤의 것에 #2, #3 을 붙여 줄을 나눈다 (한 줄로 겹치면 하나만 보인다). 목록에 온 순서로만 가른다
-          const n = (nth.get(key) ?? 0) + 1
-          nth.set(key, n)
-          if (n > 1) key += `#${n}`
-          anon.add(key)
-        }
+        const key = a.terminalId ?? (a.sessionId ? `s:${a.sessionId}` : `${workspaceId ?? 'focused'}:${a.agent ?? '?'}`)
         seen.add(key)
         if (a.sessionId) {
           sessionAlias.set(a.sessionId, key)
@@ -1326,9 +1307,6 @@ export default function activate(orca: OrcaWorkerApi): void {
     for (const [key, row] of [...rows]) {
       if (seen.has(key) || touchedGen.get(key) === myGen || failed.has(row.workspaceId)) continue
       if (failed.has(null) && (row.workspaceId === null || minor() < 10)) continue // 옛 Orca 는 한 번에 읽으므로 실패하면 모두 둔다
-      // pane 의 이벤트로만 아는 멈춤(목록의 어느 줄인지 잇지 못했다)은, 그 워크스페이스에 아직 잇지 못한 id 없는 줄이 있는 동안 둔다:
-      // 그 가운데 하나의 실패일 수 있는데, 지우면 목록에는 완료로만 남는다. 목록이 채워 주는 chat·터미널 id 가 없는 줄이 이벤트로만 아는 줄이다
-      if (row.stopped && !row.terminalId && !row.chat && !key.startsWith('s:') && freeAnon(row.workspaceId).length) continue
       const candidate = closedCandidate(row) // 세션 id 는 forget 이 지우므로 먼저 챙긴다
       if (candidate) gone.push(candidate)
       forget(key)
@@ -1518,20 +1496,7 @@ export default function activate(orca: OrcaWorkerApi): void {
     const heard = paneHeard.get(e.paneKey)
     if (heard !== undefined && e.receivedAt < heard && heard - e.receivedAt <= LATE_EVENT_MS) return
     paneHeard.set(e.paneKey, e.receivedAt)
-    /** 이 pane 의 이벤트로만 알던 줄이 실패로 멈춰 있었는가 (아래에서 목록의 줄에 이으면서 그 판정을 옮긴다) */
-    let wasStopped = false
     if (e.terminalId) paneAlias.set(e.paneKey, e.terminalId)
-    // 터미널 id 도 세션 id 도 없이 온, 처음 보는 pane 의 이벤트: 그 워크스페이스에 id 없이 목록에 올라온 줄이 하나뿐이면 그 줄의 것으로 본다.
-    // 둘 이상이면 가릴 수 없어 잇지 않는다 (아무 줄에나 상태를 붙이지 않는다). 배치에 터미널 창으로 있는 pane 은 채팅이 아니다
-    else if (!e.sessionId && !paneAlias.has(e.paneKey) && ![...(nameLayout?.values() ?? [])].some((p) => paneKey(p) === e.paneKey)) {
-      const free = freeAnon(e.workspaceListId ?? e.workspaceId)
-      if (free.length === 1) {
-        const own = rows.get(e.paneKey)
-        wasStopped = !!own?.stopped && !own.dismissed && !hidden.has(own.key)
-        forget(e.paneKey)
-        paneAlias.set(e.paneKey, free[0])
-      }
-    }
     const key =
       e.terminalId ??
       paneAlias.get(e.paneKey) ??
@@ -1551,8 +1516,7 @@ export default function activate(orca: OrcaWorkerApi): void {
     const workspaceId = e.workspaceListId ?? e.workspaceId
     const prev = rows.get(key)
     // 메인 에이전트가 실패·중단으로 끝났는지 (합친 상태가 완료일 때 '멈춤'으로 보인다). 판정이 안 실렸으면 undefined
-    // 판정이 안 실린 완료인데 이 pane 의 줄이 실패로 멈춰 있었으면 그 판정을 잇는다 (wasStopped)
-    const verdict = stopVerdict(e.mainAgent) ?? (wasStopped && e.state === 'done' ? true : undefined)
+    const verdict = stopVerdict(e.mainAgent)
     // 메인 에이전트가 다시 일하거나 줄이 완료에서 벗어나면(새 턴) 앞의 판정은 버리고, 판정이 실려 왔으면 적어 둔다 (줄이 새로 완료가 될 때 apply 가 쓴다)
     if ((e.mainAgent && e.mainAgent.state !== 'done') || (prev?.state === 'done' && e.state !== 'done')) mainVerdicts.delete(key)
     if (verdict !== undefined) mainVerdicts.set(key, verdict)
