@@ -164,6 +164,10 @@ export default function activate(orca: OrcaWorkerApi): void {
   }
   /** 이벤트의 pane 키 → 목록 키 (이벤트에 터미널 id 가 빠져 와도 같은 줄로 모으려고) */
   const paneAlias = new Map<string, string>()
+  /** 이벤트의 pane 키 → id 없이 목록에 올라온 채팅 줄 (그 워크스페이스에 그런 줄이 하나뿐이라 그 줄의 pane 으로 본 것).
+   *  paneAlias 와 달리 추정이라, 이벤트에 터미널 id 나 세션 id 가 실려 오면 그 id 가 먼저다: 그때 줄을 그 id 의 key 로 옮긴다 (rekey).
+   *  그 뒤로는 옮긴 줄을 가리킨다 (id 없이 오는 그 pane 의 이벤트를 그 줄에 잇는다) */
+  const paneLink = new Map<string, string>()
   /** 에이전트 세션 id → 목록 키 */
   const sessionAlias = new Map<string, string>()
   /** 이벤트의 pane 키 → 그 pane 에서 마지막으로 받은 이벤트의 시각 (receivedAt). 늦게 도착한 옛 이벤트를 가린다 */
@@ -177,7 +181,7 @@ export default function activate(orca: OrcaWorkerApi): void {
   /** 그 워크스페이스에서 아직 어느 pane 과도 잇지 않은 id 없는 줄의 key 들. 하나면 그 줄이고, 둘 이상이면 어느 줄인지 가릴 수 없다 */
   const freeAnon = (workspaceId: string | null | undefined): string[] => {
     if (!workspaceId) return []
-    const linked = new Set(paneAlias.values())
+    const linked = new Set(paneLink.values())
     return [...anon.keys()].filter((k) => !linked.has(k) && rows.get(k)?.workspaceId === workspaceId)
   }
   /** 최근에 닫은 세션 (storage 'closed'). 새로 닫은 것이 맨 앞 */
@@ -523,6 +527,7 @@ export default function activate(orca: OrcaWorkerApi): void {
     waitUrgent.delete(key)
     bgCheckedAt.delete(key)
     for (const [k, v] of paneAlias) if (v === key) paneAlias.delete(k)
+    for (const [k, v] of paneLink) if (v === key) paneLink.delete(k)
     for (const [k, v] of sessionAlias) if (v === key) sessionAlias.delete(k)
     lastSession.delete(key)
     chatPanes.delete(key)
@@ -551,11 +556,27 @@ export default function activate(orca: OrcaWorkerApi): void {
     if (gen !== undefined) touchedGen.set(to, gen)
     const pane = chatPanes.get(from)
     if (pane) chatPanes.set(to, pane)
-    for (const [p, k] of paneAlias) if (k === from) paneAlias.set(p, to)
+    for (const [p, k] of paneLink) if (k === from) paneLink.set(p, to)
     forget(from)
   }
 
   type Listed = { terminalId: string | null; title: string | null; agent: string | null; state: string; stateStartedAt: number; sessionId?: string | null }
+  /** id 없이 알던 채팅에 세션 id 가 생긴 것을 목록에서 알아본다 (그 세션 id 가 실린 이벤트는 오지 않았다. 끝난 채팅은 이벤트가 더 없다).
+   *  그 종류의 id 없는 줄이 하나뿐이었는데 이번 목록에는 없고, 그 자리에 처음 보는 채팅 세션이 하나만 왔으면 같은 채팅이다
+   *  → 그 줄을 세션의 key 로 옮긴다 (rekey). 안 그러면 그 줄이 받은 실패가 줄과 함께 사라지고, 새 줄은 완료로만 보인다.
+   *  둘 다 완료인데 목록이 알려 준 완료 시각이 다르면 다른 완료다 → 옮기지 않는다 (확인함·×·멈춤은 그 완료의 것이다) */
+  const adoptIds = (workspaceId: string | undefined, agents: readonly Listed[]) => {
+    for (const base of new Set([...anon.values()].map((was) => was.base))) {
+      const old = [...anon].filter(([, was]) => was.base === base).map(([k]) => k)
+      const mine = agents.filter((a) => !a.terminalId && `${workspaceId ?? 'focused'}:${a.agent ?? '?'}` === base)
+      const fresh = mine.filter((a) => a.sessionId && !rows.has(`s:${a.sessionId}`))
+      if (old.length !== 1 || fresh.length !== 1 || mine.some((a) => !a.sessionId)) continue
+      const [a] = fresh
+      const listedAt = listedDone.get(old[0])
+      if (a.state === 'done' && rows.get(old[0])?.state === 'done' && listedAt !== undefined && listedAt !== a.stateStartedAt) continue
+      rekey(old[0], `s:${a.sessionId}`)
+    }
+  }
   /** 한 워크스페이스의 목록에서 id 없는 줄마다 key 를 정한다 (id 가 있는 줄의 자리는 undefined). fresh = 저장해 둔 표시를 물려받으면 안 되는 새 줄.
    *  같은 종류(base)끼리, 지난번에 읽은 줄 가운데 같은 것을 찾아 그 줄의 key 를 잇는다: 내용(제목·상태·그 시각)이 그대로인 줄
    *  → 상태와 시각이 같은 줄(제목만 바뀌었다) → 제목이 같은 줄(상태가 바뀌었다) → 하나씩만 남았으면 그 줄. 그래도 가릴 수 없으면 새 줄이다.
@@ -1320,6 +1341,7 @@ export default function activate(orca: OrcaWorkerApi): void {
       }
       if (stopped) return
       // id 없는 줄: 같은 종류가 여럿이면 줄을 나눈다 (한 줄로 겹치면 하나만 보인다). 어느 줄인지는 내용으로 가린다
+      adoptIds(workspaceId, agents)
       const nameless = anonKeys(workspaceId, agents)
       for (const [i, a] of agents.entries()) {
         const key = a.terminalId ?? (a.sessionId ? `s:${a.sessionId}` : (nameless.keys[i] as string))
@@ -1606,20 +1628,37 @@ export default function activate(orca: OrcaWorkerApi): void {
     if (e.terminalId) paneAlias.set(e.paneKey, e.terminalId)
     // 터미널 id 도 세션 id 도 없이 온, 처음 보는 pane 의 이벤트: 그 워크스페이스에 id 없이 목록에 올라온 줄이 하나뿐이면 그 줄의 것으로 본다.
     // 둘 이상이면 가릴 수 없어 잇지 않는다 (아무 줄에나 상태를 붙이지 않는다). 배치에 터미널 창으로 있는 pane 은 채팅이 아니다
-    else if (!e.sessionId && !paneAlias.has(e.paneKey) && ![...(nameLayout?.values() ?? [])].some((p) => paneKey(p) === e.paneKey)) {
+    else if (
+      !e.sessionId &&
+      !paneAlias.has(e.paneKey) &&
+      !paneLink.has(e.paneKey) &&
+      ![...(nameLayout?.values() ?? [])].some((p) => paneKey(p) === e.paneKey)
+    ) {
       const free = freeAnon(e.workspaceListId ?? e.workspaceId)
       if (free.length === 1) {
         const own = rows.get(e.paneKey)
         wasStopped = !!own?.stopped && !own.dismissed && !hidden.has(own.key)
         forget(e.paneKey)
-        paneAlias.set(e.paneKey, free[0])
+        paneLink.set(e.paneKey, free[0])
       }
     }
-    const key =
-      e.terminalId ??
-      paneAlias.get(e.paneKey) ??
-      (e.sessionId ? sessionAlias.get(e.sessionId) ?? `s:${e.sessionId}` : undefined) ??
-      e.paneKey
+    const idKey = e.terminalId ?? paneAlias.get(e.paneKey) ?? (e.sessionId ? sessionAlias.get(e.sessionId) ?? `s:${e.sessionId}` : undefined)
+    const linked = paneLink.get(e.paneKey)
+    if (idKey && linked && linked !== idKey) {
+      // id 없이 이어 둔 채팅의 pane 에서 id 가 실린 이벤트가 왔다.
+      // - 처음 보는 세션 id: 그 채팅에 id 가 생긴 것이다 → 그 줄을 세션의 key 로 옮긴다 (받아 둔 실패 판정과 표시가 따라간다)
+      // - 이미 줄이 있는 세션이거나 터미널: 그 pane 은 그 줄의 것이었다 → 채팅 줄은 그대로 두고, pane 의 이벤트로 받은 실패만 그 줄에 잇는다
+      const was = anon.has(linked) ? rows.get(linked) : undefined
+      const terminal = !!e.terminalId || paneAlias.has(e.paneKey)
+      if (was && !terminal && !rows.has(idKey)) rekey(linked, idKey)
+      else if (was) {
+        wasStopped = (was.state === 'done' && !!was.stopped && !was.dismissed && !hidden.has(linked)) || mainVerdicts.get(linked) === true
+        if (mainVerdicts.get(linked) === true) mainVerdicts.set(idKey, true)
+      }
+      if (terminal) paneLink.delete(e.paneKey) // 터미널의 pane 은 paneAlias 가 맡는다
+      else paneLink.set(e.paneKey, idKey)
+    }
+    const key = idKey ?? linked ?? e.paneKey
     if (e.sessionId) {
       sessionAlias.set(e.sessionId, key)
       lastSession.set(key, e.sessionId)
