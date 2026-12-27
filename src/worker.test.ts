@@ -4830,3 +4830,22 @@ test('한참 앞선 시각의 이벤트는 늦게 온 것이 아니라 컴퓨터
   assert.deepEqual(paramsOf(h, 'notifications.show').map((p) => p.title), ['승인 필요 — my-app'])
   await worker.deactivate()
 })
+
+test('저장해 둔 기록: 못 읽은 동안 성공 판정을 받은 완료에는, 뒤늦게 읽힌 옛 멈춤 표시를 붙이지 않는다', async () => {
+  let failing = true
+  const saved = { stopped: { t1: T0, t2: T0 } }
+  const list = [agent('t1', 'done', '성공으로 확인된 것', T0 - 30_000), agent('t2', 'done', '판정을 못 받은 것', T0 - 30_000)]
+  const h = marksFailHost(() => list, saved, () => failing)
+  const worker = await mountWorker(main, { host: h })
+  await worker.request('sessions.get')
+  // 같은 완료에 메인 에이전트의 성공 판정이 실려 왔다 (상태는 그대로 완료다)
+  await worker.emit('agent.status.changed', { ...pane(1), state: 'done', receivedAt: T0 - 30_000, mainAgent: ended('success', T0 - 30_000) })
+  failing = false
+  const snap = await worker.request('sessions.refresh')
+  assert.deepEqual(snap.rows.map((r) => [r.key, !!r.stopped]), [['t2', true], ['t1', false]])
+  await wait()
+  assert.deepEqual(storedMarks(h).stopped, { t2: T0 })
+  assert.equal(paramsOf(h, 'notifications.show').length, 0)
+  assert.deepEqual(worker.refusals, [])
+  await worker.deactivate()
+})

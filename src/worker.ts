@@ -330,6 +330,8 @@ export default function activate(orca: OrcaWorkerApi): void {
   const unloaded = new Set([DISMISSED, HIDDEN, STOPPED, PANES, CLOSED])
   /** 못 읽은 기록이 있는 동안 이번 실행에서 상태가 바뀐 줄. 뒤늦게 읽힌 옛 표시를 이 줄에는 붙이지 않는다 (그 표시를 한 뒤에 다시 일했다) */
   const turned = new Set<string>()
+  /** 못 읽은 기록이 있는 동안 이번 실행에서 이벤트가 판정(성공이든 실패든)을 알려 준 줄. 상태가 그대로 완료여도, 뒤늦게 읽힌 옛 멈춤 표시를 이 줄에는 붙이지 않는다 (이번 판정이 더 새롭다) */
+  const judged = new Set<string>()
   /** 저장할 모양: 키 순서로 늘어놓은 객체 (같은 내용이면 같은 글자가 되게) */
   const byKey = (marks: ReadonlyMap<string, number>) => Object.fromEntries([...marks].sort(([a], [b]) => a.localeCompare(b)))
   let lastSaved = ''
@@ -445,6 +447,7 @@ export default function activate(orca: OrcaWorkerApi): void {
     const changed = !prev || prev.state !== next.state || fresh
     if (next.state !== 'done') listedDone.delete(next.key)
     if (prev && changed && unloaded.size) turned.add(next.key)
+    if (next.stopped !== undefined && unloaded.size) judged.add(next.key)
     // Orca 가 승인 대기가 아니라고 하거나 새로 승인 대기가 됐으면, 화면으로 한 추정은 버리고 처음부터 다시 본다
     // (작업 중으로 바꿔 둔 줄에 다시 온 승인 대기 이벤트는 여기까지 오지 않는다: 이벤트 처리에서 화면부터 다시 본다)
     if (!isWaiting(next.state) || changed) waits.delete(next.key)
@@ -1342,12 +1345,12 @@ export default function activate(orca: OrcaWorkerApi): void {
     new Map(v && typeof v === 'object' && !Array.isArray(v) ? Object.entries(v).filter((e): e is [string, number] => typeof e[1] === 'number') : [])
   /** 저장해 둔 표시를 지금 가진 것에 합친다. 시작할 때는 가진 것도 줄도 없어 그대로 읽는 것과 같다.
    *  뒤늦게 읽혔을 때: 이번 실행에서 한 표시가 있으면 그것을 두고, 그 줄이 이번 실행에서 다시 일했으면(지금 완료가 아니거나 상태가 바뀐 적이 있으면)
-   *  옛 표시는 버린다. 남긴 것은 아직 목록과 맞춰 보지 않은 것으로 두고(pending → settleMarks), 이미 있는 줄에는 flag 를 켠다 (apply 가 표시를 지우지 않게) */
+   *  옛 표시는 버린다. 옛 멈춤은 이번 실행에서 판정을 받은 줄에도 붙이지 않는다 (judged). 남긴 것은 아직 목록과 맞춰 보지 않은 것으로 두고(pending → settleMarks), 이미 있는 줄에는 flag 를 켠다 (apply 가 표시를 지우지 않게) */
   const adopt = (marks: Map<string, number>, saved: ReadonlyMap<string, number>, pending: Set<string>, flag?: 'dismissed' | 'stopped') => {
     for (const [key, at] of saved) {
       if (marks.has(key)) continue
       const row = rows.get(key)
-      if (row && (row.state !== 'done' || turned.has(key))) continue
+      if (row && (row.state !== 'done' || turned.has(key) || (flag === 'stopped' && judged.has(key)))) continue
       marks.set(key, at)
       pending.add(key)
       if (row && flag) rows.set(key, { ...row, [flag]: true })
@@ -1457,7 +1460,10 @@ export default function activate(orca: OrcaWorkerApi): void {
         if (!prefsRead) await rereadPrefs().catch(() => {})
         // 시작할 때 못 읽은 기록도 다시 읽어 본다. 목록을 맞추기 전에 읽어, 되살린 표시를 이번 목록에 바로 맞춘다 (settleMarks)
         if (unloaded.size) await Promise.allSettled([...unloaded].map(load))
-        if (!unloaded.size) turned.clear()
+        if (!unloaded.size) {
+          turned.clear()
+          judged.clear()
+        }
         await syncOnce()
         ready = true
         seenCheck()
