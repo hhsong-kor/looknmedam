@@ -135,6 +135,10 @@ export function parseSize(v: unknown): Size {
   return SIZES.find((s) => s === v) ?? 'normal'
 }
 
+/** 목록도 촘촘하게 그리는가 (패널 CSS 의 .compact: 폴더 그림과 칩의 위아래 여백이 준다). 작게만 그렇다:
+ *  칩의 높이는 글자 두 줄이 정해서, 캐릭터만 줄이면 목록이 짧아지지 않아 보통과 거의 같아 보인다 */
+export const compactList = (size: Size): boolean => size === 'small'
+
 /** 크기에 맞춘 CSS(Cascading Style Sheets) 변수. 내 그림의 상태 표시(badge)도 같은 비율(그림 28px 에 표시 12px·글자 8px)로 맞춘다 */
 export function sizeVars(size: Size): Record<'--art' | '--badge' | '--badge-font', string> {
   const px = SIZE_PX[size]
