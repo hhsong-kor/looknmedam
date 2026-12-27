@@ -605,13 +605,19 @@ export default function activate(orca: OrcaWorkerApi): void {
    *   안 그러면 다음에 다시 시작했을 때 같은 완료를 "표시한 뒤의 새 완료"로 잘못 보고 표시를 버린다.
    * 시계가 어긋난 원격 세션에 남는 한계: 이벤트로 안 완료를 표시하고 다음 목록 읽기 전에 다시 시작하면 그쪽 시계가 앞설 때 표시가
    * 한 번 풀릴 수 있고, 그쪽 시계가 늦으면 표시한 직후의 새 완료를 알아채지 못할 수 있다 (뒤의 것은 0.12.0 까지의 동작과 같다).
+   * 돌려주는 값: 지난 실행의 표시가 이 완료에 맞았으면 그 표시의 시각 (없으면 undefined). 그 시각까지의 완료는 같은 완료다 (listedDone)
    */
-  const settleMarks = (key: string, state: AgentState, startedAt: number) => {
+  const settleMarks = (key: string, state: AgentState, startedAt: number): number | undefined => {
     const stored = unchecked.delete(key)
     const storedStop = uncheckedStops.delete(key)
+    let cover: number | undefined
     for (const marks of [hidden, dismissed, stops]) {
       const markedAt = marks.get(key)
-      if (markedAt === undefined || (state === 'done' && startedAt <= markedAt)) continue
+      if (markedAt === undefined) continue
+      if (state === 'done' && startedAt <= markedAt) {
+        if (marks === stops ? storedStop : stored) cover = Math.max(cover ?? markedAt, markedAt)
+        continue
+      }
       if (state === 'done' && !(marks === stops ? storedStop : stored)) {
         marks.set(key, startedAt)
         continue
@@ -625,6 +631,7 @@ export default function activate(orca: OrcaWorkerApi): void {
         rows.set(key, rest)
       }
     }
+    return cover
   }
 
   /** 사람이 방금 한 표시를 적는다. 그 완료 시각(Orca 가 적은 것)이 이 컴퓨터의 시계보다 앞서 있으면 그 시각으로 둔다 (settleMarks) */
@@ -1245,7 +1252,7 @@ export default function activate(orca: OrcaWorkerApi): void {
         // 확인함·× 표시를 목록이 알려 준 상태에 맞춘다.
         // 이벤트로 먼저 알게 된 상태와 목록이 다르면(목록이 더 옛 것일 수 있다) 다음 바퀴로 미룬다
         const live = rows.get(key)
-        if (!live || live.state === a.state) settleMarks(key, a.state, a.stateStartedAt)
+        const cover = !live || live.state === a.state ? settleMarks(key, a.state, a.stateStartedAt) : undefined
         const prev = rows.get(key)
         const chat = !a.terminalId // 터미널이 없는 에이전트 = Orca 채팅 창
         if (a.sessionId && !sessionTitles.has(a.sessionId) && (chat || !goodTitle(a.title, a.agent ?? null))) missingTitle.add(workspaceId ?? '')
@@ -1289,9 +1296,11 @@ export default function activate(orca: OrcaWorkerApi): void {
         }
         // 목록이 앞서 알려 준 완료보다 뒤에 시작된 완료 = 그 사이 다시 일하고 새로 끝났다 (작업 중 이벤트를 받지 못했다) → 확인함·×·멈춤을 풀고 새 완료로 올린다.
         // 두 시각 모두 Orca 가 그 세션에 적은 것이라 서로 견줄 수 있다 (이벤트를 받은 시각이나 이 컴퓨터의 시계와는 견주지 않는다: 원격 세션은 시계가 다르다)
+        // 같은 완료에 머무는 동안에는 그 시각을 뒤로 물리지 않는다: 목록이 같은 완료의 시각을 앞뒤로 달리 주면(뒤로 갔다가 제자리로) 새 완료로 잘못 본다.
+        // 지난 실행의 표시가 맞은 완료는 그 표시의 시각까지 같은 완료다 (settleMarks 가 그렇게 가렸다)
         const listedAt = listedDone.get(key)
         const fresh = a.state === 'done' && listedAt !== undefined && a.stateStartedAt > listedAt
-        if (a.state === 'done') listedDone.set(key, a.stateStartedAt)
+        if (a.state === 'done') listedDone.set(key, Math.max(a.stateStartedAt, listedAt ?? a.stateStartedAt, cover ?? a.stateStartedAt))
         else if (prev?.state === 'done') mainVerdicts.delete(key) // 다시 일한다 → 앞 완료에 온 판정은 버린다
         apply(
           {

@@ -4913,3 +4913,41 @@ test('작업 시작 이벤트를 놓친 실패: 앞서 알린 멈춤이 있었�
   assert.deepEqual(worker.refusals, [])
   await worker.deactivate()
 })
+
+test('목록의 완료 시각이 뒤로 갔다가 돌아와도 같은 완료다: 확인함과 멈춤을 풀지 않는다', async () => {
+  const list = [agent('t1', 'done', '확인한 것', T0 - 60_000), agent('t2', 'done', '멈춘 것', T0 - 60_000)]
+  const h = hostStore({ ...KO, prefs: PREFS0, dismissed: { t1: T0 - 60_000 }, stopped: { t2: T0 - 60_000 } }, {
+    'workspace.list': WS,
+    'agents.list': (p: { workspaceId?: string }) => ({ agents: p?.workspaceId === 'w1' ? list : [] })
+  })
+  const worker = await mountWorker(main, { host: h })
+  const shape = (s: { rows: { key: string; dismissed: boolean; stopped?: boolean }[] }) => s.rows.map((r) => [r.key, r.dismissed, !!r.stopped])
+  assert.deepEqual(shape(await worker.request('sessions.get')), [['t2', false, true], ['t1', true, false]])
+  // 같은 완료인데 목록이 준 시각이 1초 앞섰다가 제자리로 온다
+  list.splice(0, 2, agent('t1', 'done', '확인한 것', T0 - 61_000), agent('t2', 'done', '멈춘 것', T0 - 61_000))
+  assert.deepEqual(shape(await worker.request('sessions.refresh')), [['t2', false, true], ['t1', true, false]])
+  list.splice(0, 2, agent('t1', 'done', '확인한 것', T0 - 60_000), agent('t2', 'done', '멈춘 것', T0 - 60_000))
+  assert.deepEqual(shape(await worker.request('sessions.refresh')), [['t2', false, true], ['t1', true, false]])
+  await wait()
+  assert.equal(paramsOf(h, 'notifications.show').length, 0)
+  assert.deepEqual(worker.refusals, [])
+  await worker.deactivate()
+})
+
+test('다시 시작한 뒤 목록의 완료 시각이 저장해 둔 표시의 시각까지 올라와도 같은 완료다: 확인함과 멈춤을 풀지 않는다', async () => {
+  const list = [agent('t1', 'done', '확인한 것', T0 - 61_000), agent('t2', 'done', '멈춘 것', T0 - 61_000)]
+  const h = hostStore({ ...KO, prefs: PREFS0, dismissed: { t1: T0 - 60_000 }, stopped: { t2: T0 - 60_000 } }, {
+    'workspace.list': WS,
+    'agents.list': (p: { workspaceId?: string }) => ({ agents: p?.workspaceId === 'w1' ? list : [] })
+  })
+  const worker = await mountWorker(main, { host: h })
+  const shape = (s: { rows: { key: string; dismissed: boolean; stopped?: boolean }[] }) => s.rows.map((r) => [r.key, r.dismissed, !!r.stopped])
+  assert.deepEqual(shape(await worker.request('sessions.get')), [['t2', false, true], ['t1', true, false]])
+  list.splice(0, 2, agent('t1', 'done', '확인한 것', T0 - 60_000), agent('t2', 'done', '멈춘 것', T0 - 60_000))
+  assert.deepEqual(shape(await worker.request('sessions.refresh')), [['t2', false, true], ['t1', true, false]])
+  // 표시한 시각보다 뒤의 완료는 새로 끝난 것이다
+  list.splice(0, 2, agent('t1', 'done', '확인한 것', T0 - 30_000), agent('t2', 'done', '멈춘 것', T0 - 30_000))
+  assert.deepEqual(shape(await worker.request('sessions.refresh')), [['t1', false, false], ['t2', false, false]])
+  assert.deepEqual(worker.refusals, [])
+  await worker.deactivate()
+})
