@@ -5,7 +5,7 @@ import { assert, test } from 'orca/testing'
 import { DAM } from './characters'
 import { chipHtml, esc } from './chips'
 import { DAM_FOLDER, folderPicture, latestRead } from './groups'
-import { containSize, FOLDER_SLOT, folderArtOf, keepsWhole, PICTURE_SLOTS, readSlots, SLOTS, artOf, coverCrop, DEFAULT_VIEW, orderSectionHtml, parseView, settingsHtml, viewCss, VIEW_BASE, VIEW_COLORS, VIEW_KEY, viewSectionHtml, isCharacterKey, isImageDataUrl, keepsGif, keyOf, MAX_IMAGE_CHARS, MAX_SAVE_CHARS, parseCustom, parseSize, SIZE_KEY, SIZE_PX, SIZES, sizeSectionHtml, sizeVars, charSectionHtml, PICTURE_PX, parsePrefs, PREF_KEYS, prefsSectionHtml, slotJobs, stepKeep, TOGGLE_KEYS } from './custom'
+import { containSize, FOLDER_SLOT, folderArtOf, keepsWhole, PICTURE_SLOTS, readSlots, SLOTS, artOf, coverCrop, DEFAULT_VIEW, orderSectionHtml, parseView, settingsHtml, viewCss, VIEW_BASE, VIEW_COLORS, VIEW_KEY, viewSectionHtml, isCharacterKey, isImageDataUrl, keepsGif, keyOf, MAX_IMAGE_CHARS, MAX_SAVE_CHARS, parseCustom, parseSize, SIZE_KEY, SIZE_PX, SIZES, sizeSectionHtml, sizeVars, compactList, charSectionHtml, PICTURE_PX, parsePrefs, PREF_KEYS, prefsSectionHtml, slotJobs, stepKeep, TOGGLE_KEYS } from './custom'
 import { t } from './i18n'
 import { DEFAULT_ORDER, isDefaultOrder, moveKind, parseOrder, sortRows, type Row } from './sessions'
 import { tabsHtml } from './chips'
@@ -94,6 +94,12 @@ test('캐릭터 크기: 저장 값 검사(모르는 값은 보통), 크기별 CS
   // 더 큰 두 단계도 같은 비율 (#13)
   assert.deepEqual(sizeVars('xxlarge'), { '--art': '64px', '--badge': '27px', '--badge-font': '18px' })
   assert.deepEqual(sizeVars('xxxlarge'), { '--art': '80px', '--badge': '34px', '--badge-font': '23px' })
+})
+
+test('캐릭터 크기: 촘촘한 목록(compact)은 작게에서만 켜진다 (보통 이상은 지금 모양 그대로)', () => {
+  assert.deepEqual(SIZES.filter(compactList), ['small'])
+  const css = readFileSync(new URL('./panel.ts', import.meta.url), 'utf8')
+  assert.match(css, /classList\.toggle\('compact', compactList\(size\)\)/)
 })
 
 test('캐릭터 크기: 0.22 까지 저장한 값은 이름도 크기도 그대로이고, 작은 단계는 그 앞에, 더 큰 단계는 그 뒤에 붙는다 (#13)', () => {
