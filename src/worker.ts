@@ -195,6 +195,9 @@ export default function activate(orca: OrcaWorkerApi): void {
    *  - 이미 완료인 줄에 온 판정: 작업 중 이벤트를 놓친 새 완료의 것일 수 있다 (목록의 완료 시각이 앞으로 가면 그때 쓴다)
    *  메인 에이전트가 다시 일하거나 줄이 완료에서 벗어나면(새 턴) 버린다 */
   const mainVerdicts = new Map<string, boolean>()
+  /** Orca 가 지웠다고 알려 준 워크스페이스 (workspace.removed 의 두 id). 워크스페이스 목록이 잘려 와도 이것은 따로 읽지 않고 그 줄을 거둔다
+   *  (물어도 거절만 돌아오고, 그 거절은 못 읽은 것과 가릴 수 없어 줄이 남는다). 다시 생기거나(workspace.created) 목록에 보이면 뺀다 */
+  const removedWorkspaces = new Set<string>()
   /** 목록이 마지막으로 알려 준 그 줄의 완료 시각 (stateStartedAt). 다음 목록의 완료 시각이 이보다 뒤면 그 사이 다시 일하고 새로 끝난 것이다
    *  (작업 중 이벤트를 받지 못했다). 줄이 완료가 아닌 상태로 보이면 지운다 */
   const listedDone = new Map<string, number>()
@@ -1313,7 +1316,9 @@ export default function activate(orca: OrcaWorkerApi): void {
     const sweepIdle = Date.now() - idleSweepAt >= IDLE_SWEEP_MS
     if (sweepIdle) idleSweepAt = Date.now()
     // 워크스페이스 목록이 잘려 왔으면(truncated), 거기 빠졌지만 줄이 있는 워크스페이스는 없어진 것이 아니다 → 따로 읽어 본다 (못 읽으면 그 줄을 그대로 둔다)
-    const missing = allWorkspaces ? [] : [...known].filter((id): id is string => !!id && !names.has(id))
+    // 지웠다고 확인된 것(removedWorkspaces)은 읽지 않는다: 아래에서 그 줄을 거둔다
+    for (const id of removedWorkspaces) if (names.has(id)) removedWorkspaces.delete(id)
+    const missing = allWorkspaces ? [] : [...known].filter((id): id is string => !!id && !names.has(id) && !removedWorkspaces.has(id))
     const targets: (string | undefined)[] = minor() >= 10
       ? workspaces
           .filter((w) => sweepIdle || unread.has(w.id) || !w.status || w.status.state !== 'inactive' || w.status.terminalCount > 0 || known.has(w.id))
@@ -1731,7 +1736,10 @@ export default function activate(orca: OrcaWorkerApi): void {
     seenCheck() // 떠난 워크스페이스에서 보고 있던 완료를 내리고, 새로 온 곳의 완료는 머문 뒤에 내린다
     layoutNow() // 새로 본 워크스페이스의 앞 탭 (빠른 확인도 다시 시작한다)
   })
-  orca.events.on('workspace.created', syncSoon)
+  orca.events.on('workspace.created', (e) => {
+    for (const id of [e.workspaceId, e.workspaceListId]) if (id) removedWorkspaces.delete(id)
+    syncSoon()
+  })
   // 직접 접거나 펼친 묶음의 기억 (storage 'folds'). 이 워커만 쓰고, 저장과 정리를 온 차례대로 하나씩 한다 (서로 덮지 않게).
   // 기억은 지웠다고 확인된 워크스페이스(workspace.removed)의 것만 지운다. 목록에 없는 것은 근거가 못 된다 (SSH 가 끊긴 호스트의 것도 빠진다).
   // 플러그인이 꺼진 사이 지운 것은 남지만, 한도(capFolds)가 오래된 것부터 버린다
@@ -1748,6 +1756,7 @@ export default function activate(orca: OrcaWorkerApi): void {
     return run
   }
   orca.events.on('workspace.removed', (e) => {
+    for (const id of [e.workspaceId, e.workspaceListId]) if (id) removedWorkspaces.add(id)
     syncSoon()
     changeFolds((folds) => withoutFolds(folds, removedKeys(e))).catch((err) => logError(`접힘 기억 정리 실패: ${(err as Error).message}`))
   })

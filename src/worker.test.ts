@@ -5174,3 +5174,55 @@ test('id 없는 채팅: 이은 pane 에서 일하는 동안 받은 실패는, �
   assert.deepEqual(worker.refusals, [])
   await worker.deactivate()
 })
+
+test('워크스페이스 목록이 잘려 왔을 때: Orca 가 지웠다고 알려 준(workspace.removed) 워크스페이스의 줄은 거두고 다시 묻지 않는다. 알려 주지 않은 것은 못 읽어도 그대로 둔다', async () => {
+  let cut = false
+  let gone = false
+  let asked = 0
+  const h = mockHost({
+    results: {
+      'workspace.list': () => (cut ? { workspaces: [WS.workspaces[1]], truncated: true } : WS),
+      'agents.list': (p: { workspaceId?: string }) => {
+        if (p?.workspaceId !== 'w1') return { agents: [] }
+        asked++
+        // 없는 워크스페이스를 물으면 Orca 가 거절한다 (어떤 오류 코드인지는 정해져 있지 않다)
+        if (gone) throw hostError('action_failed', '워크스페이스가 없습니다')
+        return { agents: [agent('t1', 'working', 'a'), agent('t2', 'done', 'b', T0 - 60_000)] }
+      }
+    },
+    settings: { notifyWaiting: true, notifyDone: false },
+    storage: { ...KO, prefs: PREFS0, dismissed: { t2: T0 } }
+  })
+  const keys = async () => (await worker.request('sessions.refresh')).rows.map((r) => r.key)
+  const worker = await mountWorker(main, { host: h })
+  assert.deepEqual((await worker.request('sessions.get')).rows.map((r) => r.key), ['t1', 't2'])
+  // 목록이 잘려 w1 이 빠졌고, w1 을 따로 물어도 거절된다. 지웠다는 알림은 없었다: 못 읽은 것일 수 있어 그대로 둔다
+  cut = true
+  gone = true
+  assert.deepEqual(await keys(), ['t1', 't2'])
+  // Orca 가 w1 을 지웠다고 알려 줬다 → 그 줄을 거두고, 더는 w1 을 묻지 않는다
+  await worker.emit('workspace.removed', { workspaceId: 'w1', workspaceListId: 'w1', kind: 'worktree', path: '/x' })
+  asked = 0
+  assert.deepEqual(await keys(), [])
+  assert.deepEqual(await keys(), [])
+  assert.equal(asked, 0)
+  // 저장해 둔 표시는 지우지 않는다 (다 읽힌 뒤에만 거둔다)
+  assert.deepEqual((h.data().storage as { dismissed: unknown }).dismissed, { t2: T0 })
+  // 같은 id 의 워크스페이스가 다시 생겼고(workspace.created) 거기서 이벤트가 왔다 → 예전처럼 따로 읽고, 그 뒤로는 못 읽어도 줄을 그대로 둔다
+  await worker.emit('workspace.created', { workspaceId: 'w1', workspaceListId: 'w1', kind: 'worktree', path: '/x', branch: 'main' })
+  gone = false
+  await worker.emit('agent.status.changed', { ...pane(1), state: 'working', receivedAt: T0 + 1000 })
+  assert.deepEqual(await keys(), ['t1', 't2'])
+  gone = true
+  assert.deepEqual(await keys(), ['t1', 't2'])
+  // 지웠다는 알림 뒤에 목록에 다시 보인 워크스페이스도 지운 것으로 두지 않는다 (다시 생겼다는 알림이 없었어도)
+  await worker.emit('workspace.removed', { workspaceId: 'w1', workspaceListId: 'w1', kind: 'worktree', path: '/x' })
+  cut = false
+  gone = false
+  assert.deepEqual(await keys(), ['t1', 't2'])
+  cut = true
+  gone = true
+  assert.deepEqual(await keys(), ['t1', 't2'])
+  assert.deepEqual(worker.refusals, [])
+  await worker.deactivate()
+})
