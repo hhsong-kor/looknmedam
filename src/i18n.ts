@@ -27,6 +27,8 @@ type Messages = {
   viewing: string
   /** 보고 있는 워크스페이스인데 다른 터미널 탭 뒤에 있는 세션 */
   viewingOther: string
+  /** 폴더 머리 줄 (화면 낭독기용): 이 폴더에 보고 있는 워크스페이스가 있다 */
+  viewingInside: string
   openTerminal: string
   openWorkspace: string
   markSeen: string
@@ -34,14 +36,20 @@ type Messages = {
   emptyFilter: string
   emptyTitle: string
   emptyBody: string
+  /** 목록 제목 줄의 ✓✓ 버튼 글자이자 화면 낭독기 이름 */
   markAllSeen: string
-  /** '완료 전체 읽음 처리' 버튼 설명: 몇 개를 어디로 옮기는지 */
+  /** 좁아서 한 줄에 안 들어갈 때의 짧은 글자. 이름의 일부여야 한다 (보이는 글자로 부르는 음성 제어) */
+  markAllSeenShort: string
+  /** 그 버튼의 설명: 몇 개를 어디로 옮기는지 */
   markAllSeenTip: (n: number) => string
-  refresh: string
   /** 말풍선 버튼: GitHub 에 의견·문제 보내기 */
   feedback: string
+  /** 말풍선 버튼 설명: 누르면 무엇이 열리는지 */
+  feedbackTip: string
   /** 패널 맨 위 바의 ☆ 버튼 이름 (저장소 페이지를 연다) */
   star: string
+  /** ☆ 버튼 설명: 누르면 무엇이 열리는지 */
+  starTip: string
   /** 업데이트 뒤 패널 맨 위 한 줄: 'v 로 업데이트됨' (src/update.ts) */
   updated: (v: string) => string
   /** 그 줄의 링크: 그 버전의 릴리스 노트를 연다 */
@@ -65,6 +73,8 @@ type Messages = {
   moveFailed: (title: string) => string
   noneWaiting: string
   settings: string
+  /** ⚙ 버튼 설명: 설정 화면에서 바꿀 수 있는 것을 화면에 나오는 순서대로 (부분 제목의 말로) */
+  settingsTip: string
   orderTitle: string
   orderHint: string
   moveUp: (what: string) => string
@@ -77,7 +87,7 @@ type Messages = {
   choose: string
   clear: string
   resetDam: string
-  /** 설정 화면 '내 캐릭터'의 폴더 속 그림 칸: 워크스페이스 묶음의 폴더에 넣는 그림 */
+  /** 설정 화면 '내 캐릭터'의 폴더 속 그림 칸: 목록의 폴더에 넣는 그림 */
   folderPic: string
   folderPicHint: string
   /** 설정 화면 머리줄의 ← 버튼: 목록 화면으로 돌아가기 */
@@ -101,9 +111,13 @@ type Messages = {
   strengthTitle: string
   strength: { soft: string; normal: string; strong: string }
   viewDemo: string
-  size: { normal: string; large: string; xlarge: string; xxlarge: string; xxxlarge: string }
+  size: { small: string; normal: string; large: string; xlarge: string; xxlarge: string; xxxlarge: string }
   /** 캐릭터 크기 미리보기 칩의 제목 (#13) */
   sizeDemo: string
+  /** 설정 화면 '확인함' 부분 (워커가 저장하는 prefs.seenByViewing): 패널을 누르지 않고 Orca 에서 직접 본 완료·멈춤도 확인함으로 */
+  seenTitle: string
+  seenByViewingLabel: string
+  seenByViewingHint: string
   /** 설정 화면 '보관' 부분 (워커가 저장하는 prefs.keepDays) */
   keepTitle: string
   keepLabel: string
@@ -127,7 +141,7 @@ type Messages = {
   reopenFailed: string
   /** 묶은 목록의 맨 위 칸: 승인·멈춤 세션 */
   myTurn: string
-  /** 묶은 목록의 워크스페이스 칸 제목 */
+  /** 묶은 목록의 폴더 칸 제목 */
   groupsTitle: string
   foldAll: string
   unfoldAll: string
@@ -153,6 +167,7 @@ export const MESSAGES: Record<Lang, Messages> = {
     currentWorkspace: 'Current workspace',
     viewing: "The workspace you're viewing",
     viewingOther: "Another tab in the workspace you're viewing",
+    viewingInside: "has the workspace you're viewing",
     openTerminal: 'Click to go to this terminal',
     openWorkspace: 'Click to open this workspace',
     markSeen: 'Mark as seen',
@@ -160,11 +175,13 @@ export const MESSAGES: Record<Lang, Messages> = {
     emptyFilter: 'No sessions here',
     emptyTitle: 'No agent sessions',
     emptyBody: 'Start an agent such as Claude Code in Orca and it shows up here.',
-    markAllSeen: '✓ Mark all done as seen',
+    markAllSeen: 'Mark all done as seen',
+    markAllSeenShort: 'Mark all',
     markAllSeenTip: (n) => (n === 1 ? 'Move the done session to Seen' : `Move all ${n} done sessions to Seen`),
-    refresh: '↻ Refresh',
     feedback: 'Send feedback or report a problem (GitHub)',
+    feedbackTip: 'Send feedback or report a problem: opens a new GitHub issue in your browser',
     star: 'Star on GitHub',
+    starTip: 'Star on GitHub: opens the repository page in your browser',
     updated: (v) => `Updated to ${v}`,
     whatsNew: "What's new",
     dismissUpdate: 'Dismiss',
@@ -183,6 +200,7 @@ export const MESSAGES: Record<Lang, Messages> = {
     moveFailed: (t) => `Could not go to: ${t}`,
     noneWaiting: 'No session is waiting for approval',
     settings: 'Settings',
+    settingsTip: 'Settings: character, size, color, list layout, order, retention, notifications',
     orderTitle: 'Order',
     orderHint: 'Order of the tabs, and of the chips under All.',
     moveUp: (w) => `Move ${w} up`,
@@ -196,7 +214,7 @@ export const MESSAGES: Record<Lang, Messages> = {
     clear: 'Remove',
     resetDam: 'Back to Dam',
     folderPic: 'Picture in the folders',
-    folderPicHint: 'Every workspace folder shows this picture, whatever its state. Remove it and the folders go back to your character, or Dam. The whole picture is used, not cropped.',
+    folderPicHint: 'Every folder shows this picture, whatever its state. Remove it and the folders go back to your character, or Dam. The whole picture is used, not cropped.',
     back: 'Back to the list',
     charError: 'Could not read that picture. Use PNG, JPG, GIF, WebP or SVG.',
     gifShrinking: (s) => `Making this ${s} GIF smaller…`,
@@ -212,8 +230,11 @@ export const MESSAGES: Record<Lang, Messages> = {
     strengthTitle: 'Strength',
     strength: { soft: 'Subtle', normal: 'Normal', strong: 'Strong' },
     viewDemo: 'Workspace you are viewing',
-    size: { normal: 'Normal', large: 'Large', xlarge: 'Extra large', xxlarge: 'Huge', xxxlarge: 'Largest' },
+    size: { small: 'Small', normal: 'Normal', large: 'Large', xlarge: 'Extra large', xxlarge: 'Huge', xxxlarge: 'Largest' },
     sizeDemo: 'Preview',
+    seenTitle: 'Seen',
+    seenByViewingLabel: 'Mark as seen when viewed in Orca',
+    seenByViewingHint: 'A done or stopped session also moves to Seen when you look at it in Orca itself, without this panel. One that finishes on the screen you are viewing moves when you switch away.',
     keepTitle: 'Retention',
     keepLabel: 'Keep finished sessions',
     keepHint: 'Done, stopped and seen sessions leave the list after this many days. 0 keeps them until the terminal closes.',
@@ -232,12 +253,12 @@ export const MESSAGES: Record<Lang, Messages> = {
     reopening: 'Opening…',
     reopenFailed: "Couldn't reopen it",
     myTurn: 'Your turn',
-    groupsTitle: 'Workspaces',
+    groupsTitle: 'Folders',
     foldAll: 'Collapse all',
     unfoldAll: 'Expand all',
     layoutTitle: 'List layout',
-    layoutHint: 'By workspace keeps approval and stopped sessions on top and folds the rest under their workspaces.',
-    layout: { groups: 'By workspace', flat: 'One list' }
+    layoutHint: 'By folder keeps approval and stopped sessions on top and folds the rest into one folder per project (per workspace if it has no project).',
+    layout: { groups: 'By folder', flat: 'One list' }
   },
   ko: {
     tab: { all: '전체', waiting: '승인', stopped: '멈춤', done: '완료', working: '작업', idle: '확인함' },
@@ -252,6 +273,7 @@ export const MESSAGES: Record<Lang, Messages> = {
     currentWorkspace: '현재 워크스페이스',
     viewing: '지금 보고 있는 워크스페이스',
     viewingOther: '보고 있는 워크스페이스의 다른 탭',
+    viewingInside: '보고 있는 워크스페이스가 있는 폴더',
     openTerminal: '누르면 이 터미널로 이동',
     openWorkspace: '누르면 이 워크스페이스를 엶',
     markSeen: '읽음 처리 (확인함으로 옮기기)',
@@ -259,11 +281,13 @@ export const MESSAGES: Record<Lang, Messages> = {
     emptyFilter: '해당 세션 없음',
     emptyTitle: '열린 에이전트 세션 없음',
     emptyBody: 'Orca 에서 Claude Code 같은 에이전트를 실행하면 여기에 보여요.',
-    markAllSeen: '✓ 완료 전체 읽음 처리',
+    markAllSeen: '완료 모두 확인',
+    markAllSeenShort: '모두 확인',
     markAllSeenTip: (n) => `완료 ${n}개를 모두 확인함으로 옮겨요`,
-    refresh: '↻ 새로 고침',
     feedback: '의견·문제 보내기 (GitHub)',
+    feedbackTip: '의견·문제 보내기: 브라우저에 GitHub 새 이슈 화면이 열려요',
     star: 'GitHub에서 별 주기',
+    starTip: 'GitHub에서 별 주기: 브라우저에 저장소 페이지가 열려요',
     // 조사는 버전 끝 숫자의 읽는 소리로 고른다: 영·삼·육(받침 ㅇ·ㅁ·ㄱ) → 으로, 나머지(ㄹ 받침·받침 없음) → 로
     updated: (v) => `${v}${/[036]$/.test(v) ? '으로' : '로'} 업데이트됨`,
     whatsNew: '새로워진 점',
@@ -283,6 +307,7 @@ export const MESSAGES: Record<Lang, Messages> = {
     moveFailed: (t) => `이동하지 못했어요: ${t}`,
     noneWaiting: '승인을 기다리는 세션이 없어요',
     settings: '설정',
+    settingsTip: '설정: 내 캐릭터, 크기, 색, 목록 모양, 순서, 보관, 알림',
     orderTitle: '순서',
     orderHint: '위쪽 탭과 전체 목록에 보이는 순서예요.',
     moveUp: (w) => `${w} 위로`,
@@ -296,7 +321,7 @@ export const MESSAGES: Record<Lang, Messages> = {
     clear: '빼기',
     resetDam: '담이로 되돌리기',
     folderPic: '폴더 속 그림',
-    folderPicHint: '넣으면 모든 워크스페이스 폴더가 상태와 상관없이 이 그림을 써요. 빼면 내 캐릭터(없으면 담이)로 돌아가요. 그림은 자르지 않고 통째로 넣어요.',
+    folderPicHint: '넣으면 모든 폴더가 상태와 상관없이 이 그림을 써요. 빼면 내 캐릭터(없으면 담이)로 돌아가요. 그림은 자르지 않고 통째로 넣어요.',
     back: '목록으로',
     charError: '그림을 읽지 못했어요. PNG·JPG·GIF·WebP·SVG 를 써 주세요.',
     gifShrinking: (s) => `GIF(${s})를 줄이는 중이에요…`,
@@ -312,8 +337,11 @@ export const MESSAGES: Record<Lang, Messages> = {
     strengthTitle: '진하기',
     strength: { soft: '옅게', normal: '보통', strong: '진하게' },
     viewDemo: '보고 있는 워크스페이스',
-    size: { normal: '보통', large: '크게', xlarge: '아주 크게', xxlarge: '훨씬 크게', xxxlarge: '가장 크게' },
+    size: { small: '작게', normal: '보통', large: '크게', xlarge: '아주 크게', xxlarge: '훨씬 크게', xxxlarge: '가장 크게' },
     sizeDemo: '미리보기',
+    seenTitle: '확인함',
+    seenByViewingLabel: 'Orca에서 본 완료도 확인함으로',
+    seenByViewingHint: '패널을 누르지 않고 Orca에서 직접 본 완료·멈춤도 확인함으로 내려요. 보고 있는 화면에서 끝난 것은 다른 곳으로 옮길 때 내려요.',
     keepTitle: '보관',
     keepLabel: '끝난 세션 보관',
     keepHint: '완료·멈춤·확인함은 이 기간이 지나면 목록에서 빠져요. 0이면 터미널을 닫을 때까지 둬요.',
@@ -332,12 +360,12 @@ export const MESSAGES: Record<Lang, Messages> = {
     reopening: '여는 중…',
     reopenFailed: '열지 못했습니다',
     myTurn: '내 차례',
-    groupsTitle: '워크스페이스',
+    groupsTitle: '폴더',
     foldAll: '모두 접기',
     unfoldAll: '모두 펼치기',
     layoutTitle: '목록 모양',
-    layoutHint: '워크스페이스로 묶으면 승인·멈춤은 맨 위에 펼쳐 두고 나머지는 워크스페이스마다 접어 둬요.',
-    layout: { groups: '워크스페이스로 묶기', flat: '한 목록' }
+    layoutHint: '폴더로 묶으면 승인·멈춤은 맨 위에 펼쳐 두고 나머지는 프로젝트마다 폴더 하나에 접어 둬요. 프로젝트가 없으면 워크스페이스마다 묶어요.',
+    layout: { groups: '폴더로 묶기', flat: '한 목록' }
   },
   zh: {
     tab: { all: '全部', waiting: '待批准', stopped: '已停止', done: '已完成', working: '进行中', idle: '已查看' },
@@ -352,6 +380,7 @@ export const MESSAGES: Record<Lang, Messages> = {
     currentWorkspace: '当前工作区',
     viewing: '正在查看的工作区',
     viewingOther: '正在查看的工作区中的其他标签页',
+    viewingInside: '包含正在查看的工作区',
     openTerminal: '点击跳转到此终端',
     openWorkspace: '点击打开此工作区',
     markSeen: '标记为已查看',
@@ -359,11 +388,13 @@ export const MESSAGES: Record<Lang, Messages> = {
     emptyFilter: '没有相关会话',
     emptyTitle: '没有打开的智能体会话',
     emptyBody: '在 Orca 中运行 Claude Code 等智能体后，它们会显示在这里。',
-    markAllSeen: '✓ 将已完成全部标为已查看',
+    markAllSeen: '将已完成全部标为已查看',
+    markAllSeenShort: '全部标为已查看',
     markAllSeenTip: (n) => `将 ${n} 个已完成会话全部移到“已查看”`,
-    refresh: '↻ 刷新',
     feedback: '发送意见或反馈问题 (GitHub)',
+    feedbackTip: '发送意见或反馈问题：在浏览器中打开 GitHub 新 issue 页面',
     star: '在 GitHub 上点星',
+    starTip: '在 GitHub 上点星：在浏览器中打开仓库页面',
     updated: (v) => `已更新到 ${v}`,
     whatsNew: '更新内容',
     dismissUpdate: '关闭',
@@ -382,6 +413,7 @@ export const MESSAGES: Record<Lang, Messages> = {
     moveFailed: (t) => `无法跳转：${t}`,
     noneWaiting: '没有等待批准的会话',
     settings: '设置',
+    settingsTip: '设置：我的角色、大小、颜色、列表样式、顺序、保留、通知',
     orderTitle: '顺序',
     orderHint: '顶部标签和“全部”列表中的显示顺序。',
     moveUp: (w) => `${w} 上移`,
@@ -395,7 +427,7 @@ export const MESSAGES: Record<Lang, Messages> = {
     clear: '移除',
     resetDam: '恢复为 Dam',
     folderPic: '文件夹里的图片',
-    folderPicHint: '放入后，所有工作区文件夹都会显示这张图片，不随状态变化。移除后会恢复为你的角色（没有则为 Dam）。图片不会被裁剪，会完整显示。',
+    folderPicHint: '放入后，所有文件夹都会显示这张图片，不随状态变化。移除后会恢复为你的角色（没有则为 Dam）。图片不会被裁剪，会完整显示。',
     back: '返回列表',
     charError: '无法读取这张图片。请使用 PNG、JPG、GIF、WebP 或 SVG。',
     gifShrinking: (s) => `正在缩小这个 GIF（${s}）…`,
@@ -411,8 +443,11 @@ export const MESSAGES: Record<Lang, Messages> = {
     strengthTitle: '浓度',
     strength: { soft: '浅', normal: '标准', strong: '深' },
     viewDemo: '正在查看的工作区',
-    size: { normal: '标准', large: '大', xlarge: '特大', xxlarge: '超特大', xxxlarge: '最大' },
+    size: { small: '小', normal: '标准', large: '大', xlarge: '特大', xxlarge: '超特大', xxxlarge: '最大' },
     sizeDemo: '预览',
+    seenTitle: '已查看',
+    seenByViewingLabel: '在 Orca 中看过的也算已查看',
+    seenByViewingHint: '不通过面板、直接在 Orca 中看过的已完成或已停止会话也会移到“已查看”。在你正看着的画面上结束的会话，会在你切换到别处时移动。',
     keepTitle: '保留',
     keepLabel: '保留已结束的会话',
     keepHint: '已完成、已停止和已查看的会话超过这个天数后会从列表中移除。设为 0 则保留到终端关闭。',
@@ -431,12 +466,12 @@ export const MESSAGES: Record<Lang, Messages> = {
     reopening: '正在打开…',
     reopenFailed: '无法重新打开',
     myTurn: '待你处理',
-    groupsTitle: '工作区',
+    groupsTitle: '文件夹',
     foldAll: '全部折叠',
     unfoldAll: '全部展开',
     layoutTitle: '列表样式',
-    layoutHint: '按工作区分组时，待批准和已停止的会话始终显示在最上方，其余会话折叠在各自的工作区下。',
-    layout: { groups: '按工作区分组', flat: '单一列表' }
+    layoutHint: '按文件夹分组时，待批准和已停止的会话始终显示在最上方，其余会话按项目折叠，每个项目一个文件夹（没有项目时按工作区）。',
+    layout: { groups: '按文件夹分组', flat: '单一列表' }
   },
   ja: {
     tab: { all: 'すべて', waiting: '承認', stopped: '停止', done: '完了', working: '作業中', idle: '確認済み' },
@@ -451,6 +486,7 @@ export const MESSAGES: Record<Lang, Messages> = {
     currentWorkspace: '現在のワークスペース',
     viewing: 'いま表示しているワークスペース',
     viewingOther: '表示中のワークスペースの別のタブ',
+    viewingInside: '表示中のワークスペースがあるフォルダー',
     openTerminal: 'クリックでこのターミナルへ移動',
     openWorkspace: 'クリックでこのワークスペースを開く',
     markSeen: '確認済みにする',
@@ -458,11 +494,13 @@ export const MESSAGES: Record<Lang, Messages> = {
     emptyFilter: '該当するセッションはありません',
     emptyTitle: 'エージェントのセッションはありません',
     emptyBody: 'Orca で Claude Code などのエージェントを起動するとここに表示されます。',
-    markAllSeen: '✓ 完了をすべて確認済みにする',
+    markAllSeen: '完了をすべて確認済みにする',
+    markAllSeenShort: 'すべて確認済みに',
     markAllSeenTip: (n) => `完了 ${n}件をすべて「確認済み」へ移します`,
-    refresh: '↻ 更新',
     feedback: '意見・問題を送る (GitHub)',
+    feedbackTip: '意見・問題を送る: ブラウザーで GitHub の新しい Issue 画面を開きます',
     star: 'GitHub でスターを付ける',
+    starTip: 'GitHub でスターを付ける: ブラウザーでリポジトリのページを開きます',
     updated: (v) => `${v} に更新しました`,
     whatsNew: '変更点',
     dismissUpdate: '閉じる',
@@ -481,6 +519,7 @@ export const MESSAGES: Record<Lang, Messages> = {
     moveFailed: (t) => `移動できません: ${t}`,
     noneWaiting: '承認待ちのセッションはありません',
     settings: '設定',
+    settingsTip: '設定: マイキャラクター、大きさ、色、リストの表示、順番、保持、通知',
     orderTitle: '順番',
     orderHint: '上のタブと「すべて」の一覧に並ぶ順番です。',
     moveUp: (w) => `${w} を上へ`,
@@ -494,7 +533,7 @@ export const MESSAGES: Record<Lang, Messages> = {
     clear: '外す',
     resetDam: 'Dam に戻す',
     folderPic: 'フォルダーの中の画像',
-    folderPicHint: '入れると、すべてのワークスペースのフォルダーが状態に関係なくこの画像を表示します。外すとマイキャラクター（なければ Dam）に戻ります。画像は切り抜かず、全体を表示します。',
+    folderPicHint: '入れると、すべてのフォルダーが状態に関係なくこの画像を表示します。外すとマイキャラクター（なければ Dam）に戻ります。画像は切り抜かず、全体を表示します。',
     back: '一覧に戻る',
     charError: '画像を読み込めません。PNG・JPG・GIF・WebP・SVG を使ってください。',
     gifShrinking: (s) => `GIF（${s}）を小さくしています…`,
@@ -510,8 +549,11 @@ export const MESSAGES: Record<Lang, Messages> = {
     strengthTitle: '濃さ',
     strength: { soft: '淡い', normal: '標準', strong: '濃い' },
     viewDemo: '表示中のワークスペース',
-    size: { normal: '標準', large: '大', xlarge: '特大', xxlarge: '超特大', xxxlarge: '最大' },
+    size: { small: '小', normal: '標準', large: '大', xlarge: '特大', xxlarge: '超特大', xxxlarge: '最大' },
     sizeDemo: 'プレビュー',
+    seenTitle: '確認済み',
+    seenByViewingLabel: 'Orca で見た完了も確認済みに',
+    seenByViewingHint: 'パネルを使わず Orca で直接見た完了・停止のセッションも確認済みに移します。見ている画面で終わったものは、ほかへ移ったときに移します。',
     keepTitle: '保持',
     keepLabel: '終了したセッションの保持',
     keepHint: '完了・停止・確認済みのセッションは、この日数を過ぎると一覧から消えます。0 にするとターミナルを閉じるまで残します。',
@@ -530,12 +572,12 @@ export const MESSAGES: Record<Lang, Messages> = {
     reopening: '開いています…',
     reopenFailed: '開けませんでした',
     myTurn: 'あなたの番',
-    groupsTitle: 'ワークスペース',
+    groupsTitle: 'フォルダー',
     foldAll: 'すべて折りたたむ',
     unfoldAll: 'すべて展開',
     layoutTitle: 'リストの表示',
-    layoutHint: 'ワークスペースでまとめると、承認と停止は常に一番上に表示し、残りはワークスペースごとに折りたたみます。',
-    layout: { groups: 'ワークスペースでまとめる', flat: '1 つのリスト' }
+    layoutHint: 'フォルダーでまとめると、承認と停止は常に一番上に表示し、残りはプロジェクトごとに 1 つのフォルダーに折りたたみます（プロジェクトがなければワークスペースごと）。',
+    layout: { groups: 'フォルダーでまとめる', flat: '1 つのリスト' }
   }
 }
 

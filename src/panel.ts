@@ -5,9 +5,9 @@ import type { Snapshot } from './protocol'
 import { DAM, type Art } from './characters'
 import { closedHtml, firstFit, shellHtml, tabsHtml } from './chips'
 import type { Closed } from './closed'
-import { artOf, containSize, coverCrop, folderArtOf, keepsGif, keepsWhole, DEFAULT_VIEW, isCharacterKey, parseView, pickValue, viewCss, VIEW_COLORS, VIEW_KEY, type View, keyOf, MAX_SAVE_CHARS, parseCustom, parsePrefs, parseSize, PREFS_KEY, MOVING_PX, PICTURE_PX, PICTURE_SLOTS, readSlots, settingsHtml, slotJobs, SIZE_KEY, sizeVars, stepKeep, type CustomArt, type PictureSlot, type Prefs, PREF_KEYS, type Size } from './custom'
+import { artOf, containSize, coverCrop, folderArtOf, keepsGif, keepsWhole, DEFAULT_VIEW, isCharacterKey, parseView, pickValue, viewCss, VIEW_COLORS, VIEW_KEY, type View, keyOf, MAX_SAVE_CHARS, parseCustom, parsePrefs, parseSize, PREFS_KEY, MOVING_PX, PICTURE_PX, PICTURE_SLOTS, readSlots, settingsHtml, slotJobs, SIZE_KEY, sizeVars, stepKeep, type CustomArt, type PictureSlot, type Prefs, PREF_KEYS, TOGGLE_KEYS, type Size } from './custom'
 import { fileSizeText, gifDataUrl, isGif, movingWebp, parseGif, type Gif } from './gif'
-import { anyOpen, fitCounts, FOLDS_KEY, focusTargets, foldMemory, groupRows, latestRead, LAYOUT_KEY, listEntries, nameFits, parseFolds, parseLayout, patchList, settledWithin, type Drawn, type Entry, type Folds, type ListLayout } from './groups'
+import { anyOpen, fitCounts, FOLDS_KEY, focusTargets, foldMemory, groupRows, latestRead, LAYOUT_KEY, listEntries, movedHeads, nameFits, parseFolds, parseLayout, patchList, retryRead, settledWithin, SHAPE_CLASSES, tipAbove, type Drawn, type Entry, type Folds, type ListLayout } from './groups'
 import { langOf, t } from './i18n'
 import { ISSUE_NEW_URL, issueUrl, osOf, REPO_URL } from './report'
 import { CATEGORIES, countByCategory, DEFAULT_ORDER, moveKind, ORDER_KEY, parseOrder, sortRows, type Category, type Counts, type Kind, type Row } from './sessions'
@@ -21,6 +21,7 @@ document.documentElement.lang = lang
 const STYLE = `
 /* 밝은 테마 (기본): 흰 바탕 위 연한 회색 칩 */
 :root {
+  --r:8px; --r-in:5px; /* 모서리: 칩·탭 바처럼 바깥 틀은 8px, 그 안의 탭·버튼·알약은 5px */
   --chip:#F1F3F5; --chip-hover:#E9ECEF; --chip-fg:#212529; --muted:#868E96; --chip-border:#E9ECEF; --shadow:0 1px 2px rgba(0,0,0,.06);
   --bar:#F1F3F5; --bar-fg:#495057; --tab-on:#FFFFFF; --tab-on-fg:#212529; --tab-on-shadow:0 1px 2px rgba(0,0,0,.12); --tab-hover:rgba(0,0,0,.05); --pj-bg:rgba(0,0,0,.07); --pj-fg:#495057;
   --wait:#F76707; --wait-fg:#D9480F; --wait-glow:rgba(247,103,7,.28);
@@ -46,8 +47,8 @@ html, body { margin:0; background:var(--orca-background); color:var(--orca-foreg
 body { padding:10px; box-sizing:border-box; user-select:none; }
 /* 탭 여섯 개는 한 줄에 두려 한다. 그려 보고 넘치면 패널이 여백을 줄이고(.tight), 그래도 넘치면 색 점을 숨긴다(.nodot).
    그래도 안 들어가면 넉넉한 여백으로 돌아가 줄을 바꾼다. 글자 수·언어·글꼴·패널 너비가 바뀌어도 다시 잰다 (fitTabs) */
-#tabs { display:flex; flex-wrap:wrap; gap:2px; padding:3px; border-radius:14px; background:var(--bar); color:var(--bar-fg); margin-bottom:10px; }
-.tab { all:unset; display:inline-flex; align-items:center; gap:4px; padding:3px 8px; border-radius:11px; cursor:pointer; font-size:11px; white-space:nowrap; }
+#tabs { display:flex; flex-wrap:wrap; gap:2px; padding:3px; border-radius:var(--r); background:var(--bar); color:var(--bar-fg); margin-bottom:10px; }
+.tab { all:unset; display:inline-flex; align-items:center; gap:4px; padding:3px 8px; border-radius:var(--r-in); cursor:pointer; font-size:11px; white-space:nowrap; }
 #tabs.tight { gap:1px; } #tabs.tight .tab { gap:3px; padding:3px 6px; } #tabs.nodot .tab i { display:none; }
 .tab:hover { background:var(--tab-hover); } .tab.on { background:var(--tab-on); color:var(--tab-on-fg); box-shadow:var(--tab-on-shadow); } .tab.zero { opacity:.45; }
 /* 탭 사이가 1px 이어도 포커스 테두리가 옆 탭을 덮지 않게 안쪽에 그린다 */
@@ -55,7 +56,7 @@ body { padding:10px; box-sizing:border-box; user-select:none; }
 .tab i { width:7px; height:7px; border-radius:50%; background:var(--muted); } .tab b { font-weight:700; }
 .t-waiting i { background:var(--wait); } .t-stopped i { background:var(--stop); } .t-done i { background:var(--done); } .t-working i { background:var(--work-fg); } .t-idle i { background:var(--idle); }
 #list { display:flex; flex-direction:column; gap:6px; }
-.chip { position:relative; display:flex; align-items:center; gap:8px; padding:4px 10px 4px 5px; border-radius:18px; background:var(--chip); color:var(--chip-fg);
+.chip { position:relative; display:flex; align-items:center; gap:8px; padding:4px 10px 4px 5px; border-radius:var(--r); background:var(--chip); color:var(--chip-fg);
   border:1.5px solid var(--chip-border); box-shadow:var(--shadow); cursor:pointer; outline:none; }
 .chip:hover { background:var(--chip-hover); } .chip { transition:transform .08s, opacity .12s; } .chip:active { transform:scale(.98); }
 /* 지금 Orca 에서 보고 있는 워크스페이스의 칩: 배경을 옅게 물들이고 제목 앞에 눈 아이콘. 상태 테두리 색은 그대로 둔다.
@@ -71,7 +72,7 @@ body { padding:10px; box-sizing:border-box; user-select:none; }
 .chip.here:not(.behind).st-idle:not(.opening) { opacity:1; }
 .chip.opening { opacity:.6; transform:scale(.98); } .chip:focus-visible { outline:2px solid var(--orca-ring, #4263EB); outline-offset:1px; }
 /* 캐릭터 크기는 ⚙ 에서 고른다 (--art, 내 그림의 상태 표시는 --badge·--badge-font). 기본은 28px */
-.art { flex:none; width:var(--art, 28px); height:var(--art, 28px); align-self:flex-start; margin-top:2px; } .art svg { width:100%; height:100%; display:block; }
+.art { flex:none; width:var(--art, 28px); height:var(--art, 28px); align-self:flex-start; margin-top:max(2px, (32px - var(--art, 28px)) / 2); } .art svg { width:100%; height:100%; display:block; }
 /* 내 캐릭터: 동그랗게 자른 그림 + 오른쪽 아래 상태 표시 (그림만으로는 상태를 모르니) */
 .art img, .pic img { width:100%; height:100%; display:block; border-radius:50%; object-fit:cover; }
 .art.badge { position:relative; }
@@ -82,7 +83,7 @@ body { padding:10px; box-sizing:border-box; user-select:none; }
 .st-done .art.badge::after { content:'✓'; background:var(--done); }
 .st-working .art.badge::after { content:'•'; background:var(--work-fg); }
 .st-idle .art.badge::after, .st-bg .art.badge::after { content:'z'; background:var(--idle); }
-#set { display:none; margin-bottom:10px; padding:8px 10px 10px; border-radius:12px; background:var(--chip); color:var(--chip-fg); border:1px solid var(--chip-border); }
+#set { display:none; margin-bottom:10px; padding:8px 10px 10px; border-radius:var(--r); background:var(--chip); color:var(--chip-fg); border:1px solid var(--chip-border); }
 #set.open { display:block; }
 /* ⚙ 를 누르면 패널 전체가 설정 화면이 된다: 맨 위 바·탭·목록을 숨기고, 설정은 카드 없이 패널 바탕 위에 바로 그린다.
    #err 는 글자를 띄울 때 style 로 display 를 바꾸므로 !important 로 숨긴다 */
@@ -93,7 +94,7 @@ body.set-open #set { margin:0; padding:0; border:0; border-radius:0; background:
 #set section + section { border-top:1px solid var(--chip-border); margin-top:12px; }
 #set p { margin:2px 0 8px; color:var(--muted); font-size:11px; line-height:1.45; }
 .slots { display:grid; grid-template-columns:repeat(auto-fill, minmax(78px, 1fr)); gap:6px; }
-.slot { display:flex; flex-direction:column; align-items:center; gap:3px; padding:6px 4px; border-radius:10px; border:1.5px dashed var(--idle); }
+.slot { display:flex; flex-direction:column; align-items:center; gap:3px; padding:6px 4px; border-radius:var(--r); border:1.5px dashed var(--idle); }
 .slot.own { border:1.5px solid var(--done); } .slot.drag { border-color:var(--orca-ring, #4263EB); background:var(--tab-hover); }
 .pic { width:40px; height:40px; } .pic svg { width:100%; height:100%; display:block; }
 .lbl { font-size:11px; font-weight:600; text-align:center; }
@@ -102,22 +103,22 @@ body.set-open #set { margin:0; padding:0; border:0; border-radius:0; background:
 .slot.wide .lbl { flex:1; min-width:0; font-size:12px; text-align:start; }
 .slot.wide .acts { flex:none; display:flex; flex-direction:column; align-items:flex-end; gap:2px; }
 .slot.wide small { flex-basis:100%; font-size:10.5px; line-height:1.4; color:var(--muted); }
-#set button { all:unset; cursor:pointer; font-size:10.5px; padding:2px 6px; border-radius:6px; color:var(--muted); text-align:center; }
+#set button { all:unset; cursor:pointer; font-size:10.5px; padding:2px 6px; border-radius:var(--r-in); color:var(--muted); text-align:center; }
 #set button:hover { background:var(--tab-hover); color:var(--chip-fg); }
 #set button:focus-visible { outline:2px solid var(--orca-ring, #4263EB); }
 #set .clr { color:var(--orca-destructive, #e03131); }
 /* ← (목록으로): 24px 동그란 버튼 */
-#set #setClose { box-sizing:border-box; width:24px; height:24px; padding:0; border-radius:12px; line-height:22px; font-size:15px; color:var(--bar-fg); background:var(--bar); }
+#set #setClose { box-sizing:border-box; width:24px; height:24px; padding:0; border-radius:var(--r-in); line-height:22px; font-size:15px; color:var(--bar-fg); background:var(--bar); }
 #set #setClose:hover { background:var(--tab-on); color:var(--tab-on-fg); box-shadow:var(--tab-on-shadow); }
 #set button:disabled { opacity:.3; cursor:default; background:none; }
 .ord { list-style:none; margin:0; padding:0; display:flex; flex-direction:column; gap:3px; }
-.ord li { display:flex; align-items:center; gap:6px; padding:3px 4px 3px 8px; border-radius:8px; background:var(--tab-hover); }
+.ord li { display:flex; align-items:center; gap:6px; padding:3px 4px 3px 8px; border-radius:var(--r); background:var(--tab-hover); }
 .ord li span { flex:1; font-size:12px; }
 .ord li i { width:7px; height:7px; border-radius:50%; }
 .ord button { font-size:13px !important; width:22px; padding:1px 0 !important; }
 /* 캐릭터 크기(다섯)·진하기(셋): 나란히 붙은 버튼, 고른 것만 밝게 */
-.sizes { display:flex; gap:2px; margin-top:6px; padding:2px; border-radius:9px; background:var(--tab-hover); }
-#set .sizes button { flex:1; padding:4px 6px; border-radius:7px; font-size:11px; color:var(--chip-fg); }
+.sizes { display:flex; gap:2px; margin-top:6px; padding:2px; border-radius:var(--r); background:var(--tab-hover); }
+#set .sizes button { flex:1; padding:4px 6px; border-radius:var(--r-in); font-size:11px; color:var(--chip-fg); }
 #set .sizes button[aria-pressed="true"] { background:var(--tab-on); color:var(--tab-on-fg); box-shadow:var(--tab-on-shadow); font-weight:600; }
 /* 크기는 다섯이라 똑같이 나누지 않고 글자 길이에 맞춰 나눈다 (긴 이름이 두 줄로 꺾이지 않게).
    한 줄에 다 들어가지 않는 좁은 패널에서는 버튼이 다음 줄로 넘어가고, 패널이 옆으로 넘치지 않는다 (#13) */
@@ -135,15 +136,15 @@ body.set-open #set { margin:0; padding:0; border:0; border-radius:0; background:
 html.dark #set .vsw { background:var(--sw-d); box-shadow:inset 0 0 0 1px rgba(255,255,255,.15); }
 #set .vsw:hover { background:var(--sw-l); filter:brightness(1.08); } html.dark #set .vsw:hover { background:var(--sw-d); }
 #set .vsw[aria-pressed="true"] { outline:2px solid var(--chip-fg); outline-offset:2px; }
-.vsw-own { display:inline-flex; align-items:center; gap:4px; padding:1px 8px 1px 2px; border-radius:11px; background:var(--tab-hover); font-size:11px; color:var(--chip-fg); cursor:pointer; }
+.vsw-own { display:inline-flex; align-items:center; gap:4px; padding:1px 8px 1px 2px; border-radius:var(--r-in); background:var(--tab-hover); font-size:11px; color:var(--chip-fg); cursor:pointer; }
 .vsw-own.on { outline:2px solid var(--chip-fg); outline-offset:1px; }
 .vsw-own input { width:18px; height:18px; padding:0; border:0; border-radius:50%; background:none; cursor:pointer; }
 .vsw-own input::-webkit-color-swatch-wrapper { padding:0; } .vsw-own input::-webkit-color-swatch { border:none; border-radius:50%; }
 .vsw-own:focus-within { outline:2px solid var(--orca-ring, #4263EB); outline-offset:1px; }
-.view-demo { display:flex; align-items:center; gap:5px; margin-top:8px; padding:6px 10px; border-radius:10px; background:color-mix(in srgb, var(--chip), var(--view) var(--view-mix)); color:var(--view-fg); font-size:12px; }
+.view-demo { display:flex; align-items:center; gap:5px; margin-top:8px; padding:6px 10px; border-radius:var(--r); background:color-mix(in srgb, var(--chip), var(--view) var(--view-mix)); color:var(--view-fg); font-size:12px; }
 .view-demo .eye { margin:0; }
 /* 보관·알림 줄. 알림 줄은 줄 전체가 <button> 이라 #set button 의 작은 글자·가운데 정렬에 눌리지 않게 #set .opt 로 우선순위를 높인다 */
-#set .opt { box-sizing:border-box; width:100%; display:flex; align-items:center; gap:8px; padding:6px 8px; border-radius:8px; background:var(--tab-hover); margin-top:4px;
+#set .opt { box-sizing:border-box; width:100%; display:flex; align-items:center; gap:8px; padding:6px 8px; border-radius:var(--r); background:var(--tab-hover); margin-top:4px;
   font-size:12px; text-align:start; color:inherit; }
 #set .opt:hover { background:var(--tab-hover); color:inherit; }
 #set .tx { flex:1; min-width:0; } #set .tx b { display:block; font-size:12px; font-weight:600; }
@@ -154,11 +155,8 @@ html.dark #set .vsw { background:var(--sw-d); box-shadow:inset 0 0 0 1px rgba(25
 #set .opt[aria-checked="true"] .sw { background:var(--done); } #set .opt[aria-checked="true"] .sw::after { left:14px; }
 /* 보관 기간: − 숫자 + 일 */
 #set .num { flex:none; display:flex; align-items:center; gap:3px; font-size:11px; color:var(--muted); }
-#set .num button { width:20px; height:20px; padding:0; border-radius:6px; line-height:19px; font-size:13px; color:var(--bar-fg); }
-#set .num output { min-width:22px; padding:2px 4px; border-radius:6px; text-align:center; font-size:12px; font-weight:600; color:var(--tab-on-fg); background:var(--tab-on); box-shadow:var(--tab-on-shadow); }
-/* 아이콘 세 개(⚙ 💬 ☆)는 너비 26px (눌러지는 곳 24px 이상) */
-#bar #setBtn, #bar #reportBtn, #bar #starBtn { padding:0 6px; } #bar #setBtn svg, #bar #reportBtn svg, #bar #starBtn svg { display:block; }
-#bar #starBtn { margin-right:auto; }
+#set .num button { width:20px; height:20px; padding:0; border-radius:var(--r-in); line-height:19px; font-size:13px; color:var(--bar-fg); }
+#set .num output { min-width:22px; padding:2px 4px; border-radius:var(--r-in); text-align:center; font-size:12px; font-weight:600; color:var(--tab-on-fg); background:var(--tab-on); box-shadow:var(--tab-on-shadow); }
 #charErr, #charBusy { font-size:11px; margin-top:6px; white-space:pre-line; } #charErr { color:var(--orca-destructive, #e03131); } #charBusy { color:var(--muted); } #charErr:empty, #charBusy:empty { display:none; }
 .sec-foot { display:flex; justify-content:flex-end; margin-top:6px; }
 /* 제목 칸(48px)이 들어갈 자리가 없으면(좁은 패널 + 큰 캐릭터) 상태 글자와 버튼이 아래 줄 오른쪽으로 내려간다 (제목이 사라지지 않게) */
@@ -176,15 +174,15 @@ html.dark #set .vsw { background:var(--sw-d); box-shadow:inset 0 0 0 1px rgba(25
 .sub .ph.short { min-width:1.5em; flex:0 1 auto; }
 /* 프로젝트 이름은 둥근 배경 (앞쪽 .ph 와 끝 글자 .pt 가 이어져 한 덩어리로 보이게) */
 .sub .ph, .sub .pt { background:var(--pj-bg); color:var(--pj-fg); line-height:15px; }
-.sub .ph { padding-left:5px; border-radius:7px 0 0 7px; }
-.sub .pt { padding-right:5px; border-radius:0 7px 7px 0; }
-.sub .ph.short { padding-right:5px; border-radius:7px; }
+.sub .ph { padding-left:5px; border-radius:var(--r-in) 0 0 var(--r-in); }
+.sub .pt { padding-right:5px; border-radius:0 var(--r-in) var(--r-in) 0; }
+.sub .ph.short { padding-right:5px; border-radius:var(--r-in); }
 .sub .pt, .sub .rest, .sub .sep { flex:none; }
 .sub .sep { margin:0 3px; opacity:.7; }
 .sub .ws { min-width:1.5em; flex:0 1 auto; overflow:hidden; text-overflow:ellipsis; }
 /* 화면 낭독기에만 읽히는 글자: 자리를 차지하지 않아 둘째 줄의 줄임에 끼어들지 않는다 */
 .sr { position:absolute; width:1px; height:1px; margin:-1px; padding:0; border:0; overflow:hidden; clip:rect(0 0 0 0); clip-path:inset(50%); white-space:nowrap; }
-.pv { display:flex; flex-direction:column; margin:4px 0 2px; padding:4px 6px; border-radius:6px; background:var(--pv-bg); color:var(--pv-fg);
+.pv { display:flex; flex-direction:column; margin:4px 0 2px; padding:4px 6px; border-radius:var(--r-in); background:var(--pv-bg); color:var(--pv-fg);
   font:10.5px/1.35 var(--orca-font-mono, ui-monospace, Menlo, monospace); }
 .pv span { overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
 .st-waiting { border-color:var(--wait); animation:pulse 1.4s ease-in-out infinite; } .st-waiting .st { color:var(--wait-fg); font-weight:700; }
@@ -193,7 +191,7 @@ html.dark #set .vsw { background:var(--sw-d); box-shadow:inset 0 0 0 1px rgba(25
 .st-working .st { color:var(--work-fg); display:inline-block; transform-origin:right center; animation:breathe 1.8s ease-in-out infinite; } /* 작업 중 글자가 숨 쉬듯 밝기·크기가 바뀐다 (#8) */
 .st-bg .st { color:var(--muted); }
 .st-idle { opacity:.7; }
-.ok { all:unset; flex:none; width:22px; height:22px; border-radius:50%; text-align:center; line-height:22px; color:var(--done-fg);
+.ok { all:unset; flex:none; width:22px; height:22px; border-radius:var(--r-in); text-align:center; line-height:22px; color:var(--done-fg);
   background:var(--ok-bg); cursor:pointer; font-size:12px; } .ok:hover { background:var(--done); color:#fff; }
 /* 멈춤 칩의 ✓ 는 완료 색(초록)으로 칠하지 않는다: 빨간 '멈춤' 글자 옆의 초록 ✓ 가 완료 표시로 읽혔다 (#14).
    상태는 왼쪽 그림의 표시·테두리·상태 글자가 알리고 ✓ 는 누르는 버튼이므로, 맨 위 바의 버튼 글자와 같은 무채색으로 그린다.
@@ -208,68 +206,84 @@ html.dark #set .vsw { background:var(--sw-d); box-shadow:inset 0 0 0 1px rgba(25
 .rm:hover { background:var(--ok-bg); color:var(--chip-fg); }
 @media (hover: none) { .rm { opacity:1; } }
 .empty { padding:18px 8px; text-align:center; color:var(--orca-muted-foreground, #868e96); line-height:1.6; }
-/* 워크스페이스로 묶은 목록 (src/groups.ts): 칸 제목, 묶음 머리 줄(버튼), 들여 쓴 칩. 줄은 모두 #list 의 바로 아래 자식이다 */
-.sec { display:flex; align-items:center; gap:6px; padding:4px 4px 0; font-size:11px; color:var(--muted); }
-#foldAll { all:unset; margin-left:auto; padding:2px 6px; border-radius:6px; cursor:pointer; white-space:nowrap; } #foldAll:hover { background:var(--tab-hover); }
-/* 묶음 머리 줄: 폴더 그림 + 이름 + 상태 알약. 높이는 폴더(34px)가 정하고 캐릭터 크기 설정을 따르지 않는다 (목록이 다시 길어지지 않게).
+/* 폴더로 묶은 목록 (src/groups.ts): 칸 제목, 묶음 머리 줄(버튼), 들여 쓴 칩. 줄은 모두 #list 의 바로 아래 자식이다 */
+.sec { position:relative; display:flex; align-items:center; gap:6px; padding:4px 4px 0; font-size:11px; color:var(--muted); white-space:nowrap; }
+.sec > span { margin-right:auto; }
+.sec button { all:unset; padding:2px 6px; border-radius:var(--r-in); cursor:pointer; } .sec button:hover { background:var(--tab-hover); }
+/* ✓✓ 완료 모두 확인: 한 줄에 안 들어가면 짧은 글자(.short), 그래도 안 되면 그림만(.icon) 남긴다. 패널이 재어 고른다 (fitTitles) */
+#dismissAll { display:inline-flex; align-items:center; gap:3px; color:var(--done-fg); font-weight:600; }
+#dismissAll svg { width:13px; height:13px; }
+.sec:not(.short) .short, .sec.short .full, .sec.icon .full { display:none; }
+/* 묶음 머리 줄: 폴더 그림 + 이름 + 상태 알약. 높이는 폴더(23px)와 위아래 여백이 정하고(27px) 캐릭터 크기 설정을 따르지 않는다 (목록이 다시 길어지지 않게).
    접힌 묶음이 이어지면 줄 사이를 3px 로 좁힌다 (#list 의 gap 6px 에서 3px 를 뺀다) */
-.gh { all:unset; position:relative; box-sizing:border-box; width:100%; display:flex; align-items:center; gap:9px; padding:3px 8px 3px 5px; border-radius:10px; cursor:pointer; }
+.gh { all:unset; position:relative; box-sizing:border-box; width:100%; display:flex; align-items:center; gap:7px; padding:2px 8px 2px 5px; border-radius:var(--r-in); cursor:pointer; }
 .gh + .gh { margin-top:-3px; }
-.gh:hover { background:var(--tab-hover); } .gh:focus-visible, #foldAll:focus-visible { outline:2px solid var(--orca-ring, #4263EB); outline-offset:-1px; }
+/* 묶음 줄 사이의 가는 선: 줄에 테두리가 없어 이름들만 떠 보이지 않게, 줄과 줄 사이 틈의 가운데에 긋는다. 폴더는 건너뛰고 이름이 시작하는 곳(5 + 26 + 7px)부터
+   알약의 오른쪽 끝까지. 앞에 다른 묶음 줄이나 펼친 묶음의 칩이 있을 때만 긋고(칸 제목 바로 아래의 첫 줄 위에는 없다), 줄 높이와 줄 사이는 그대로다 */
+.gh + .gh::before, .kid + .gh::before { content:''; position:absolute; left:38px; right:8px; top:-2px; height:1px; background:var(--chip-border); pointer-events:none; }
+.kid + .gh::before { top:-3px; }
+.gh:hover { background:var(--tab-hover); } .gh:focus-visible, .sec button:focus-visible { outline:2px solid var(--orca-ring, #4263EB); outline-offset:-1px; }
 /* 폴더 (src/groups.ts 의 folderHtml): 뒷판(.bk) 위에 그림(.fa), 그 위에 앞판(.fr). 접기 화살표를 대신한다:
    펼치면 앞판이 앞으로 열리고 그림이 조금 올라온다. 틀은 늘 같고 사이의 그림만 바뀐다 */
-.fo { flex:none; position:relative; width:38px; height:34px; }
+.fo { flex:none; position:relative; width:26px; height:23px; }
 .fo > * { position:absolute; }
-.fo .bk { left:1px; top:8px; width:36px; height:25px; }
-.fo .fa { left:7px; top:0; width:24px; height:24px; transition:transform .16s; }
-.fo .fr { left:1px; top:20px; width:36px; height:13px; transform-origin:50% 100%; transition:transform .16s; }
+.fo .bk { left:1px; top:6px; width:24px; height:17px; }
+.fo .fa { left:5px; top:0; width:16px; height:16px; transition:transform .16s; }
+.fo .fr { left:1px; top:14px; width:24px; height:9px; transform-origin:50% 100%; transition:transform .16s; }
 .fa svg, .fa img { display:block; width:100%; height:100%; }
-/* 직접 넣은 그림은 자르지 않는다: 얼굴이 어디 있는지 모르니 그림 전체를 줄여서 넣는다. 자리는 앞판(.fr, 위에서 20px 부터)에 가리지 않는
+/* 직접 넣은 그림은 자르지 않는다: 얼굴이 어디 있는지 모르니 그림 전체를 줄여서 넣는다. 자리는 앞판(.fr, 위에서 14px 부터)에 가리지 않는
    높이까지만이고 그 아래에 맞춘다: 가로로 긴 그림도 앞판 뒤로 사라지지 않고 앞판 바로 위에 통째로 보인다 (설정 화면의 미리보기도 같다).
    앞판보다 1px 위에서 끝난다: 1px 보다 얇게 줄어든 그림은 화면 픽셀에 맞추느라 한 줄 아래에 그려질 수 있는데, 거기가 앞판의 윗선이면 안 된다 */
-.fo .fa.own { height:19px; }
+.fo .fa.own { height:13px; }
 .fa.own img { object-fit:contain; object-position:50% 100%; }
-.gh:hover .fa { transform:translateY(-2px); }
-.gh[aria-expanded="true"] .fa { transform:translateY(-3px); }
+.gh:hover .fa { transform:translateY(-1px); }
+.gh[aria-expanded="true"] .fa { transform:translateY(-2px); }
 .gh[aria-expanded="true"] .fr { transform:scaleY(.72) skewX(-8deg); }
 /* 폴더 오른쪽: 이름과 상태 개수 */
 .gx { flex:1; min-width:0; display:flex; align-items:center; gap:0 6px; }
-/* 줄이는 순서는 칩 둘째 줄과 같다: 프로젝트 앞쪽 → 워크스페이스. 프로젝트 끝 글자(.gt)는 남긴다.
-   프로젝트 앞쪽은 워크스페이스 이름보다 천만 배 먼저 줄어든다: 0.23 의 1000 배로는 워크스페이스 이름도 0.02px 쯤 줄어, 자리가 남는데도 … 이 붙었다 */
-.gn { flex:1; min-width:0; display:flex; font-size:12.5px; white-space:nowrap; } .gp, .gt, .gs { color:var(--muted); }
-.gp { flex:0 10000000 auto; min-width:1.2em; overflow:hidden; text-overflow:ellipsis; } .gt { flex:none; } .gs { flex:none; margin:0 4px; }
+.gn { flex:1; min-width:0; display:flex; font-size:12.5px; white-space:nowrap; }
 .gw { flex:0 1 auto; min-width:2em; overflow:hidden; text-overflow:ellipsis; } .gh.here .gw { color:var(--view-fg); }
 /* 상태 알약: 상태 글자와 개수 ("작업 중 2"), 사용자 순서. 색 점(<i>)은 알약일 때 숨긴다 */
 .gc { flex:none; margin-left:auto; display:flex; gap:4px; font-size:11px; color:var(--muted); }
-.gc > span { display:inline-flex; align-items:center; gap:3px; padding:1px 8px; border-radius:9px; font-weight:600; white-space:nowrap; color:var(--pf, var(--muted)); background:color-mix(in srgb, var(--pc, var(--idle)) 16%, transparent); }
+.gc > span { display:inline-flex; align-items:center; gap:3px; padding:1px 8px; border-radius:var(--r-in); font-weight:600; white-space:nowrap; color:var(--pf, var(--muted)); background:color-mix(in srgb, var(--pc, var(--idle)) 16%, transparent); }
 .gc i { display:none; width:7px; height:7px; border-radius:50%; }
 .gc .t-waiting { --pc:var(--wait); --pf:var(--wait-fg); } .gc .t-stopped { --pc:var(--stop); --pf:var(--stop-fg); } .gc .t-done { --pc:var(--done); --pf:var(--done-fg); } .gc .t-working { --pc:var(--work-fg); --pf:var(--work-fg); }
-/* 이름이 먼저다: 알약을 둔 채로는 워크스페이스 이름이 잘리는 줄을 패널이 재어 (fitHeads) 0.23 처럼 색 점과 숫자로 줄이고(.dots),
-   그래도 잘리면 개수를 이름 아래 줄로 내린다(.under: 두 줄이 폴더 높이 안이라 줄 높이는 그대로).
-   그래도 잘리면 이름만 남긴다(.bare): 프로젝트를 빼고, 그래도 길면 이름을 줄바꿈한다 (아주 좁은 패널의 아주 긴 이름만 줄이 높아진다).
-   상태 글자와 프로젝트는 화면에서만 뺀다 (화면 낭독기에는 남고, 프로젝트는 풍선 도움말에도 있다) */
-.gh.dots .gc { gap:7px; }
-.gh.dots .gc > span { padding:0; border-radius:0; background:none; font-weight:400; color:inherit; }
+/* 이름이 먼저다: 알약을 둔 채로는 이름이 잘리는 줄을 패널이 재어 (fitHeads) 색 점과 숫자로 줄이고(.dots),
+   그래도 잘리면 이름을 자기 칸 안에서 줄바꿈한다(.wrap: 그 줄만 높아진다). 개수는 늘 이름 옆에 있다.
+   상태 글자는 화면에서만 뺀다 (화면 낭독기에는 남는다) */
+/* 점으로 줄인 줄은 사이도 좁힌다: 240px 패널에서 열다섯 글자 이름(looknmedam-orca)이 개수 셋 옆에 한 줄로 들어간다 */
+.gh.dots .gx { column-gap:4px; } .gh.dots .gc { gap:5px; }
+.gh.dots .gc > span { gap:2px; padding:0; border-radius:0; background:none; font-weight:400; color:inherit; }
 .gh.dots .gc i { display:block; }
 .gh.dots .gl { position:absolute; width:1px; height:1px; margin:-1px; overflow:hidden; clip:rect(0 0 0 0); clip-path:inset(50%); white-space:nowrap; }
-.gh.under .gx { flex-wrap:wrap; } .gh.under .gn { flex-basis:100%; }
-.gh.bare .gp, .gh.bare .gt, .gh.bare .gs { position:absolute; width:1px; min-width:0; height:1px; margin:-1px; overflow:hidden; clip:rect(0 0 0 0); clip-path:inset(50%); }
-.gh.bare .gw { white-space:normal; overflow-wrap:anywhere; }
+.gh.wrap .gw { white-space:normal; overflow-wrap:anywhere; }
 /* 들여 쓴 칩: 왼쪽 선은 폴더 가운데에서 내려오고, 끊기지 않게 줄 사이 간격(#list 의 gap 6px)까지 덮는다 */
-.kid { margin:-6px 0 0 23px; padding:6px 0 0 10px; border-left:1.5px solid var(--chip-border); }
+.kid { margin:-6px 0 0 17px; padding:6px 0 0 10px; border-left:1.5px solid var(--chip-border); }
+/* 폴더 안의 둘째 줄: 이름에 3em 도 안 남으면 채팅·시간을 다음 줄로 보낸다 (좁은 패널 + 아주 큰 캐릭터에서도 둘 다 읽히게).
+   자리가 있으면 이름은 제 길이까지 늘어나고 줄은 하나다 */
+.kid .sub { flex-wrap:wrap; } .kid .ws { flex:1 1 3em; max-width:max-content; } .kid .rest { flex:0 1 auto; white-space:normal; }
 @media (max-width: 240px) { .kid { margin-left:2px; padding-left:6px; } } /* 아주 좁으면 덜 들여 쓴다 (큰 캐릭터 + 긴 상태 글자가 넘치지 않게) */
-/* 맨 위 바 (⚙·의견·별·모두 확인함·새로 고침): 바로 아래 탭 바와 같은 둥근 회색 바. 0.23 까지는 패널 맨 아래에 있었다 (뼈대는 src/chips.ts 의 shellHtml).
-   바·업데이트 소식·탭 바 사이의 간격은 6px 로 같다 */
-#bar { display:flex; flex-wrap:wrap; align-items:center; justify-content:flex-end; gap:2px; margin-bottom:6px; padding:3px; border-radius:14px; background:var(--bar); }
-#bar button { all:unset; box-sizing:border-box; display:inline-flex; white-space:nowrap; align-items:center; justify-content:center; height:24px; line-height:1; cursor:pointer; padding:0 8px; border-radius:11px; color:var(--bar-fg); font-size:11px; }
+/* 맨 위 바 (⚙·의견·별): 배경 없이 그림 버튼만 왼쪽에 두고 탭 바에 붙인다. 0.23 까지는 패널 맨 아래에 있었다 (뼈대는 src/chips.ts 의 shellHtml) */
+#bar { position:relative; display:flex; align-items:center; gap:2px; margin-bottom:2px; padding:0 1px; }
+#bar button { all:unset; box-sizing:border-box; display:inline-flex; white-space:nowrap; align-items:center; justify-content:center; height:24px; line-height:1; cursor:pointer; padding:0 6px; border-radius:var(--r-in); color:var(--bar-fg); font-size:11px; } /* 너비 26px (눌러지는 곳 24px 이상) */
+#bar button svg { display:block; }
 #bar button:hover { background:var(--tab-hover); }
 #bar button:focus-visible { outline:2px solid var(--orca-ring, #4263EB); }
+/* 아이콘 설명 (버튼의 data-tip): 커서를 올리거나 키보드 초점이 오면 기다리지 않고 바로 뜬다. 바 아래쪽에, 업데이트 소식·탭·목록 위에 겹쳐 그린다.
+   버튼이 아니라 줄을 기준으로 놓아 좁은 패널에서도 밖으로 나가지 않는다: 바의 아이콘은 바의 왼쪽 끝, 목록 제목 줄의 ✓✓ 는 그 줄의 오른쪽 끝에 맞추고, 줄보다 길면 줄을 바꾼다 */
+#bar button:hover::after, #bar button:focus-visible::after, #dismissAll:hover::after, #dismissAll:focus-visible::after { content:attr(data-tip); position:absolute; z-index:2; top:calc(100% + 4px); left:0; max-width:100%; box-sizing:border-box; padding:5px 9px; border-radius:var(--r); background:var(--chip-fg); color:var(--orca-background); font-size:11px; line-height:1.35; white-space:normal; pointer-events:none; }
+#list #dismissAll::after { left:auto; right:0; font-weight:400; }
+#list #dismissAll.up::after { top:auto; bottom:calc(100% + 4px); } /* 보이는 영역 아래쪽에 자리가 없을 때 (placeTip) */
+/* 커서가 한 버튼 위에 있으면 키보드 초점이 있는 다른 버튼의 설명은 숨긴다 (같은 자리에 두 개가 겹쳐 뜨지 않게) */
+#bar:has(button:hover) button:focus-visible:not(:hover)::after { content:none; }
+/* 설정 화면에서 마우스로 돌아온 직후에는 ⚙ 의 커서 설명을 쉰다 (restGearTip). 키보드 초점의 설명은 그대로 뜬다 */
+#bar #setBtn.rest:hover:not(:focus-visible)::after { content:none; }
 /* 업데이트 소식 한 줄 (src/update.ts): 바와 탭 사이, '다시 열기'와 같은 파란 계열. 좁으면 문구 끝이 … 로 줄고 링크·× 는 남는다 */
-.upd { display:flex; align-items:center; gap:6px; margin:0 0 6px; padding:5px 4px 5px 9px; border-radius:12px; background:var(--cl-open-bg); color:var(--cl-open-fg); font-size:11.5px; }
+.upd { display:flex; align-items:center; gap:6px; margin:0 0 6px; padding:5px 4px 5px 9px; border-radius:var(--r); background:var(--cl-open-bg); color:var(--cl-open-fg); font-size:11.5px; }
 .upd svg { flex:none; }
 .upd .t { flex:1; min-width:0; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
 .upd .t b { font-weight:700; }
-#updGo { all:unset; cursor:pointer; flex:none; font-weight:600; text-decoration:underline; text-underline-offset:2px; white-space:nowrap; border-radius:4px; }
+#updGo { all:unset; cursor:pointer; flex:none; font-weight:600; text-decoration:underline; text-underline-offset:2px; white-space:nowrap; border-radius:var(--r-in); }
 #updX { all:unset; cursor:pointer; flex:none; width:20px; height:20px; border-radius:50%; text-align:center; line-height:20px; font-size:14px; }
 #updX:hover { background:var(--tab-hover); }
 #updGo:focus-visible, #updX:focus-visible { outline:2px solid var(--orca-ring, #4263EB); outline-offset:1px; }
@@ -277,12 +291,12 @@ html.dark #set .vsw { background:var(--sw-d); box-shadow:inset 0 0 0 1px rgba(25
 /* 목록 아래 '최근에 닫은 세션' 칸: 점선으로 나눈 접히는 묶음. 줄은 (제목 / 워크스페이스·시간) · 다시 열기 · × */
 #closed:empty { display:none; }
 .cl-sec { margin-top:10px; padding-top:6px; border-top:1px dashed var(--chip-border); }
-.cl-head { all:unset; box-sizing:border-box; width:100%; display:flex; align-items:center; gap:4px; padding:3px 6px; border-radius:8px; font-size:11.5px; color:var(--bar-fg); cursor:pointer; }
+.cl-head { all:unset; box-sizing:border-box; width:100%; display:flex; align-items:center; gap:4px; padding:3px 6px; border-radius:var(--r); font-size:11.5px; color:var(--bar-fg); cursor:pointer; }
 .cl-head:hover { background:var(--tab-hover); } .cl-head b { font-weight:700; } .cl-grow { flex:1; }
 .cl-head:focus-visible, .cl-open:focus-visible, .cl-rm:focus-visible { outline:2px solid var(--orca-ring, #4263EB); outline-offset:-2px; }
 .cl-caret { font-size:12px; transition:transform .12s; } .cl-head[aria-expanded="false"] .cl-caret { transform:rotate(-90deg); }
 .cl-list { display:flex; flex-direction:column; margin-top:2px; }
-.cl-row { display:flex; align-items:center; gap:6px; min-width:0; padding:4px 2px 4px 8px; border-radius:8px; }
+.cl-row { display:flex; align-items:center; gap:6px; min-width:0; padding:4px 2px 4px 8px; border-radius:var(--r); }
 .cl-row + .cl-row { border-top:1px solid var(--chip-border); } .cl-row.opening { opacity:.6; }
 /* 제목 아래 줄에 워크스페이스·시간 (좁은 사이드바에서도 둘 다 보이게, 위 칩과 같은 두 줄) */
 .cl-body { flex:1; min-width:0; display:flex; flex-direction:column; }
@@ -290,7 +304,7 @@ html.dark #set .vsw { background:var(--sw-d); box-shadow:inset 0 0 0 1px rgba(25
 .cl-sub { font-size:10.5px; color:var(--muted); overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
 .cl-fail { color:var(--orca-destructive, #e03131); }
 .cl-empty { padding:3px 8px 4px; font-size:10.5px; color:var(--muted); line-height:1.4; }
-.cl-open { all:unset; flex:none; font-size:11px; padding:2px 8px; border-radius:11px; background:var(--cl-open-bg); color:var(--cl-open-fg); font-weight:600; white-space:nowrap; cursor:pointer; }
+.cl-open { all:unset; flex:none; font-size:11px; padding:2px 8px; border-radius:var(--r-in); background:var(--cl-open-bg); color:var(--cl-open-fg); font-weight:600; white-space:nowrap; cursor:pointer; }
 .cl-open:hover { filter:brightness(.96); } .cl-open:disabled { cursor:default; filter:none; }
 .cl-rm { all:unset; flex:none; width:18px; height:18px; border-radius:50%; text-align:center; line-height:17px; color:var(--muted); font-size:12px; cursor:pointer; }
 .cl-rm:hover { background:var(--ok-bg); color:var(--chip-fg); }
@@ -303,6 +317,8 @@ html.dark #set .vsw { background:var(--sw-d); box-shadow:inset 0 0 0 1px rgba(25
 const FILTER_KEY = 'looknmedam.filter'
 /** 워커에 '패널 살아 있음'을 알리는 간격 (워커의 PANEL_STALE_MS 보다 충분히 짧게) */
 const ALIVE_MS = 3_000
+/** 목록을 못 읽었을 때 다시 읽기까지 */
+const RETRY_MS = 3_000
 const EMPTY: Counts = { all: 0, waiting: 0, stopped: 0, done: 0, working: 0, idle: 0 }
 
 let rows: Row[] = []
@@ -392,8 +408,8 @@ const $ = (id: string) => document.getElementById(id) as HTMLElement
 const drawn = new WeakMap<Element, string>()
 function setHtml(el: Element, html: string): boolean {
   if (drawn.get(el) === html) return false
-  drawn.set(el, html)
   el.innerHTML = html
+  drawn.set(el, html)
   return true
 }
 
@@ -442,7 +458,8 @@ function setList(items: readonly Entry[]): void {
   if (opening !== undefined) list.querySelector(`[data-open="${CSS.escape(opening)}"]`)?.classList.add('opening')
 }
 
-/** 묶음 머리 줄의 상태 개수를 워크스페이스 이름이 다 보이는 가장 넉넉한 모양으로 맞춘다 (fitCounts: 글자 알약 → 색 점과 숫자 → 이름 아래 줄 → 이름만).
+/** 묶음 머리 줄의 상태 개수를 폴더 이름이 다 보이는 가장 넉넉한 모양으로 맞춘다
+ *  (fitCounts: 글자 알약 → 색 점과 숫자 → 이름 줄바꿈).
  *  늘 알약부터 다시 재므로 몇 번 불러도 같은 결과이고, 그리는 작업 안에서 재어 깜빡이지 않는다 */
 function fitHeads(): void {
   if (setOpen) return // 설정 화면에서는 목록이 숨어 있어 너비가 0 으로 재진다 (닫으면 다시 그리며 잰다)
@@ -450,9 +467,7 @@ function fitHeads(): void {
   fitCounts(
     [...$('list').querySelectorAll<HTMLElement>('.gh')],
     (head, shape) => {
-      head.classList.toggle('dots', shape !== 'pills')
-      head.classList.toggle('under', shape === 'under' || shape === 'bare')
-      head.classList.toggle('bare', shape === 'bare')
+      for (const name of ['dots', 'wrap'] as const) head.classList.toggle(name, SHAPE_CLASSES[shape].includes(name))
     },
     (head) => {
       const name = head.querySelector('.gw')
@@ -464,7 +479,27 @@ function fitHeads(): void {
       return nameFits(glyphs.width, box.width, glyphs.right, line.right)
     }
   )
+  fitTitles()
 }
+/** 제목 줄이 한 줄에 들어가게 '완료 모두 확인'의 글자를 고른다: 긴 글자 → 짧은 글자 → 그림만 */
+function fitTitles(): void {
+  for (const row of $('list').querySelectorAll<HTMLElement>('.sec:has(#dismissAll)')) {
+    const last = row.lastElementChild as HTMLElement
+    const room = row.clientWidth - parseFloat(getComputedStyle(row).paddingRight)
+    for (const level of ['full', 'short', 'icon']) {
+      for (const name of ['short', 'icon']) row.classList.toggle(name, name === level)
+      if (last.offsetLeft + last.offsetWidth <= room + 1) break // 정수로 반올림된 값이라 1px 까지는 같은 것으로 본다
+    }
+  }
+}
+/** '완료 모두 확인'의 설명이 떠 있으면 보이는 영역에서 잘리지 않는 쪽에 둔다 (tipAbove). 자리가 있으면 늘 아래쪽이다 */
+function placeTip(): void {
+  const b = document.getElementById('dismissAll')
+  if (!b?.matches(':hover, :focus-visible')) return
+  const row = (b.parentElement as HTMLElement).getBoundingClientRect()
+  b.classList.toggle('up', tipAbove(row.top, row.bottom, parseFloat(getComputedStyle(b, '::after').height), document.documentElement.clientHeight))
+}
+for (const type of ['mouseover', 'focusin', 'scroll', 'resize']) window.addEventListener(type, placeTip, { capture: true, passive: true })
 // 패널 너비가 바뀌면 다시 잰다 (높이만 바뀐 것은 목록을 그릴 때 이미 쟀다). 탭 줄처럼 관찰 알림 밖(다음 프레임)에서 클래스를 바꾼다
 let listWidth = -1
 new ResizeObserver(([entry]) => {
@@ -492,6 +527,9 @@ function fitTabs(): void {
 }
 // 패널 너비·글꼴이 바뀌면 다시 잰다. 클래스는 관찰 알림 밖(다음 프레임)에서 바꾼다 (안에서 바꾸면 "ResizeObserver loop" 오류)
 new ResizeObserver(() => requestAnimationFrame(fitTabs)).observe($('tabs'))
+
+/** 초점이 있던 버튼이 사라질 때 초점을 옮겨 둘 곳: 켜진 분류 탭, 없으면 첫 탭 */
+const focusTab = (): void => ($('tabs').querySelector<HTMLElement>('[data-filter].on') ?? $('tabs').querySelector<HTMLElement>('[data-filter]'))?.focus()
 
 function render(): void {
   // 다시 그려도 키보드로 고른 칩·탭에 포커스가 남게
@@ -524,6 +562,8 @@ function render(): void {
                   : active?.dataset.reopen !== undefined
                     ? `[data-reopen="${CSS.escape(active.dataset.reopen)}"]`
                     : active?.id ? `#${CSS.escape(active.id)}` : null
+  const headFocus = active?.dataset.fold
+  const [was, has] = [rowsShown, (name: string, value: string) => document.querySelector<HTMLElement>(`[data-${name}="${CSS.escape(value)}"]`)]
   renderChar()
   if (setHtml($('tabs'), tabsHtml(counts, filter, lang, order))) fitTabs() // 같은 작업 안에서 재어 깜빡이지 않는다
   if (loaded && layoutReady) {
@@ -532,19 +572,33 @@ function render(): void {
   }
   if (loaded) setHtml($('upd'), update ? updateHtml(update, lang) : '')
   if (loaded) setHtml($('closed'), closedHtml(closed, closedOpen, Date.now(), lang, { opening: reopening, failed: reopenFailed }))
-  $('dismissAll').style.display = counts.done ? '' : 'none'
-  $('dismissAll').title = m.markAllSeenTip(counts.done) // 몇 개를 어디로 옮기는지 (멈춤은 옮기지 않는다)
   rowsShown = rows
   if (focusSel) document.querySelector<HTMLElement>(focusSel)?.focus()
+  // ✓✓ 완료 모두 확인에 초점이 있는 채로 버튼이 사라지면 (Enter 로 완료를 모두 옮겼을 때) 초점이 BODY 로 빠진다 → 탭 줄로
+  if (active?.id === 'dismissAll' && !document.getElementById('dismissAll')) focusTab()
+  placeTip() // 위의 줄이 늘거나 줄어 제목 줄이 옮겨졌을 수 있다
+  // 초점이 있던 머리 줄이 다른 폴더로 합쳐졌으면 그 세션이 들어간 새 머리 줄로
+  if (headFocus !== undefined && !has('fold', headFocus)) movedHeads(headFocus, was, rows).map((k) => has('fold', k)).find(Boolean)?.focus()
   // 칩·✓·× 는 사라졌을 수 있다 (묶음이 접혔거나 확인함으로 감) → 그다음 가까운 곳 (키보드 자리를 잃지 않게)
   for (const [i, [name, value]] of (chipFocus || []).entries()) {
-    const el = document.querySelector<HTMLElement>(`[data-${name}="${CSS.escape(value)}"]`)
+    const el = has(name, value)
     if (el) return el.focus({ preventScroll: i > 0 }) // 대신 고른 곳이 멀어도 보던 자리에서 화면이 튀지 않게
   }
 }
 
-function apply(snap: Snapshot): void {
-  if (snap.rev < rev) return // 늦게 도착한 옛 목록
+/** 받아 둔 목록을 화면에 그린다. 목록을 실제로 그렸으면 true.
+ *  목록 모양을 아직 못 읽었으면 목록은 그리지 못하고 false 다 (읽히면 그때 그린다: 맨 아래 layoutReads 를 기다리는 곳).
+ *  sessionReads 는 true 인 때에만 제대로 온 것으로 친다 (기다리던 다시 읽기를 버리고, 그 전에 시작한 읽기의 실패를 알리지 않는다).
+ *  그리다 예외가 나면 여기서 끝나지 않아, 그 목록은 실패로 남는다 (오류 글씨, 다시 읽기) */
+function paint(): boolean {
+  $('err').style.display = 'none'
+  render()
+  return layoutReady
+}
+
+/** 받은 목록을 넣고 그린다. 목록을 실제로 그렸는지를 돌려준다 (늦게 도착한 옛 목록은 그리지 않는다 → false) */
+function apply(snap: Snapshot): boolean {
+  if (snap.rev < rev) return false // 늦게 도착한 옛 목록: 건너뛴다 (제대로 온 것으로 치지 않는다. 맞춰 둔 다시 읽기가 남는다)
   rev = snap.rev
   rows = snap.rows
   counts = snap.counts
@@ -553,8 +607,7 @@ function apply(snap: Snapshot): void {
   // 칸에서 빠진 세션의 '열지 못함' 표시는 버린다
   for (const id of [...reopenFailed]) if (!closed?.some((c) => c.sessionId === id)) reopenFailed.delete(id)
   loaded = true
-  $('err').style.display = 'none'
-  render()
+  return paint()
 }
 
 /** 업데이트 소식 줄을 닫는다 (새로워진 점이면 그 버전의 릴리스 노트를 먼저 연다). 화면에서 먼저 빼고 워커에 알린다.
@@ -567,10 +620,10 @@ function dismissUpdate(openNotes: boolean): void {
   dismissedUpdate = version
   update = undefined
   render()
-  if (hadFocus) ($('tabs').querySelector<HTMLElement>('[data-filter].on') ?? $('tabs').querySelector<HTMLElement>('[data-filter]'))?.focus()
+  if (hadFocus) focusTab()
   void orca.plugin.request('update.dismiss').catch(() => {
     dismissedUpdate = undefined // 닫지 못했다 → 워커가 아는 대로 다시 그린다
-    void load('sessions.get')
+    void load()
   })
 }
 
@@ -585,14 +638,15 @@ async function report(): Promise<void> {
   }
 }
 
-async function load(name: 'sessions.get' | 'sessions.refresh'): Promise<void> {
-  try {
-    apply(await orca.plugin.request(name))
-  } catch (e) {
-    $('err').textContent = m.loadError((e as Error).message)
-    $('err').style.display = 'block'
-  }
-}
+/** 목록을 읽는다. 못 읽으면 알리고 잠시 뒤 저절로 다시 읽는다 (새로 고침 버튼이 없다). 읽히면 apply 가 알림을 지운다.
+ *  워커의 알림(sessions.changed)으로 온 목록도 같은 길(sessionReads.draw → apply)로 그리며, 목록을 실제로 그린 때에 기다리던 다시 읽기를 버린다.
+ *  어느 길로 온 목록이든 그리다가 예외가 나면 알리고 다시 읽는다 (화면이 옛 목록에 조용히 멈추지 않게).
+ *  목록 모양을 기다리다 나중에 그리는 첫 화면도 같은 길(sessionReads.guard)로 감싼다 */
+const sessionReads = retryRead(() => orca.plugin.request('sessions.get'), apply, (e) => {
+  $('err').textContent = m.loadError((e as Error).message)
+  $('err').style.display = 'block'
+}, RETRY_MS)
+const load = sessionReads.read
 
 /** 워커 응답을 기다리지 않고 화면부터 바꾼다 (워커가 보내는 다음 목록이 최종 상태) */
 function optimistic(key: string, change: 'seen' | 'hide'): void {
@@ -612,9 +666,9 @@ async function openSession(key: string): Promise<void> {
   chip()?.classList.add('opening')
   try {
     const { opened } = await orca.plugin.request('session.open', { key })
-    if (!opened) void load('sessions.get')
+    if (!opened) void load()
   } catch {
-    void load('sessions.get')
+    void load()
   } finally {
     chip()?.classList.remove('opening')
   }
@@ -662,9 +716,24 @@ function renderChar(): void {
 function openChar(): void {
   setScroll = window.scrollY
   setOpen = true
+  if (!prefs) void loadPrefs() // 보관·알림을 아직 못 받았다 (워커가 저장해 둔 설정을 못 읽는 동안에는 답하지 않는다) → 열 때마다 다시 읽어 본다
   render()
   window.scrollTo(0, 0)
   document.querySelector<HTMLElement>('#setClose')?.focus()
+}
+
+/** 설정 화면의 ← 는 ⚙ 와 같은 자리에 있다. 마우스로 ← 를 눌러 돌아오면 커서가 ⚙ 위에 놓여, 가만히 있어도 ⚙ 설명이 곧바로 업데이트 소식과 탭을 덮는다.
+ *  그래서 커서가 ⚙ 밖에서 움직일 때까지 ⚙ 의 커서 설명을 쉰다 (그다음에 다시 대면 뜬다) */
+function restGearTip(): void {
+  const gear = $('setBtn')
+  if (gear.classList.contains('rest')) return
+  gear.classList.add('rest')
+  const wake = (ev: Event) => {
+    if (gear.contains(ev.target as Node)) return
+    gear.classList.remove('rest')
+    document.removeEventListener('pointermove', wake)
+  }
+  document.addEventListener('pointermove', wake)
 }
 
 function closeChar(focusButton: boolean): void {
@@ -676,6 +745,7 @@ function closeChar(focusButton: boolean): void {
   fitTabs()
   window.scrollTo(0, setScroll)
   if (focusButton) $('setBtn').focus({ preventScroll: true })
+  restGearTip()
 }
 
 // ── 보관·알림 (워커가 플러그인 저장소에 갖는다: prefs.get·prefs.set) ──────────────────
@@ -1088,8 +1158,8 @@ function charClick(t: HTMLElement): boolean {
   }
   const toggle = t.closest<HTMLElement>('[data-toggle]')
   if (toggle) {
-    const key = toggle.dataset.toggle
-    if (!prefs || (key !== 'notifyWaiting' && key !== 'notifyDone')) return true
+    const key = TOGGLE_KEYS.find((k) => k === toggle.dataset.toggle)
+    if (!prefs || !key) return true
     void savePref(key, !prefs[key])
     document.querySelector<HTMLElement>(`[data-toggle="${key}"]`)?.focus()
     return true
@@ -1195,7 +1265,7 @@ document.addEventListener('click', (ev) => {
     if (sessionId === reopening) return // 여는 중인 줄은 빼지 않는다
     closed = closed?.filter((c) => c.sessionId !== sessionId) // 화면부터 뺀다
     render()
-    void orca.plugin.request('closed.remove', { sessionId }).catch(() => void load('sessions.get'))
+    void orca.plugin.request('closed.remove', { sessionId }).catch(() => void load())
     return
   }
   const ok = t.closest<HTMLElement>('[data-dismiss]')
@@ -1219,8 +1289,7 @@ document.addEventListener('click', (ev) => {
   if (t.closest('#reportBtn')) void report()
   // ☆ GitHub 에서 별 주기: 플러그인은 GitHub 로그인을 모르니 저장소 페이지만 연다 (★ Star 는 사용자가 거기서)
   if (t.closest('#starBtn')) void orca.shell?.openExternal(REPO_URL).catch(() => {})
-  if (t.id === 'refresh') void load('sessions.refresh')
-  if (t.id === 'dismissAll') void orca.plugin.request('sessions.dismissDone')
+  if (t.closest('#dismissAll')) void orca.plugin.request('sessions.dismissDone')
 })
 document.addEventListener('keydown', (ev) => {
   const t = ev.target as HTMLElement
@@ -1232,7 +1301,7 @@ document.addEventListener('keydown', (ev) => {
   }
 })
 
-orca.plugin.on('sessions.changed', apply)
+orca.plugin.on('sessions.changed', sessionReads.draw)
 // 살아 있다고 워커에 알린다. Orca 가 패널을 '응답 없음'으로 멈추면 이 신호가 끊기고,
 // 워커는 상태 표시줄을 눌렀을 때 사이드바를 닫았다 열어 패널을 다시 띄운다
 const mountedAt = Date.now()
@@ -1242,7 +1311,7 @@ const alive = () => void orca.plugin.request('panel.alive', { id: panelId, mount
 alive()
 setInterval(alive, ALIVE_MS)
 void orca.plugin.request('panel.locale', { locale: orca.locale }).catch(() => {})
-void load('sessions.get')
+void load()
 void loadCustom()
 // 다른 패널·창에서 바꾼 캐릭터도 따라간다
 void loadOrder()
@@ -1251,7 +1320,12 @@ void loadView()
 void settledWithin(layoutReads.run(), LAYOUT_WAIT_MS).then(() => {
   if (layoutReady) return
   layoutReady = true
-  render()
+  // 받아 둔 목록을 여기서 처음 그린다 → 읽기·알림으로 온 목록과 같은 길로 감싼다 (그리다 예외가 나면 오류 글씨와 다시 읽기로 이어진다)
+  sessionReads.guard(() => {
+    if (loaded) return paint()
+    render()
+    return false // 목록을 아직 못 받았다: 그린 것이 아니다
+  })
 })
 void foldMem.load()
 // 보관·알림: 다른 패널에서 바꾼 값도 따라간다 (워커가 저장소에 쓰면 아래 구독으로 다시 읽는다)

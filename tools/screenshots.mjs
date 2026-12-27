@@ -18,21 +18,23 @@ const MIN = 60_000
 const rows = (lang) => {
   const ko = lang === 'ko'
   const now = Date.now()
-  const r = (key, state, title, ws, ago, extra = {}) => ({ key, terminalId: key, workspaceId: ws, workspaceName: ws, title, agent: 'claude', state, since: now - ago, dismissed: false, ...extra })
+  const web = { project: ko ? '홈페이지' : 'website', projectId: 'web' }
+  const app = { project: ko ? '모바일 앱' : 'mobile-app', projectId: 'app' }
+  const r = (key, state, title, ws, ago, extra = {}) => ({ key, terminalId: key, workspaceId: ws, workspaceName: ws, project: '', title, agent: 'claude', state, since: now - ago, dismissed: false, ...extra })
   return [
-    r('a', 'blocked', ko ? '로그인 API 수정' : 'Fix the login API', ko ? '홈페이지' : 'website', 2 * MIN, { preview: ['Bash command', 'npm run migrate', 'Do you want to proceed?'] }),
-    r('f', 'done', ko ? '데이터 이전 스크립트' : 'Data migration script', ko ? '홈페이지' : 'website', 8 * MIN, { stopped: true }),
-    r('b', 'done', ko ? '결제 화면 테스트 추가' : 'Add checkout tests', ko ? '홈페이지' : 'website', 5 * MIN),
+    r('a', 'blocked', ko ? '로그인 API 수정' : 'Fix the login API', 'login-fix', 2 * MIN, { ...web, preview: ['Bash command', 'npm run migrate', 'Do you want to proceed?'] }),
+    r('f', 'done', ko ? '데이터 이전 스크립트' : 'Data migration script', 'db-migration', 8 * MIN, { ...web, stopped: true }),
+    r('b', 'done', ko ? '결제 화면 테스트 추가' : 'Add checkout tests', 'checkout-tests', 5 * MIN, web),
     r('c', 'working', ko ? '로컬 미리보기 서버' : 'Local preview server', ko ? '문서' : 'docs', 40 * MIN, { background: 1 }),
-    r('d', 'working', ko ? '푸시 알림 리팩터링' : 'Refactor push notifications', ko ? '모바일 앱' : 'mobile-app', 12 * MIN, { here: true }), // 보고 있는 워크스페이스 (물든 칩 + 눈)
-    r('e', 'done', ko ? '빌드 경고 정리' : 'Clean up build warnings', ko ? '모바일 앱' : 'mobile-app', 60 * MIN, { dismissed: true, here: true, behind: true }), // 보고 있는 워크스페이스의 다른 탭 뒤 (물들임·눈 없이 이름만, 확인함은 흐리게)
+    r('d', 'working', ko ? '푸시 알림 리팩터링' : 'Refactor push notifications', 'push-refactor', 12 * MIN, { ...app, here: true }), // 보고 있는 워크스페이스 (물든 칩 + 눈)
+    r('e', 'done', ko ? '빌드 경고 정리' : 'Clean up build warnings', 'build-cleanup', 60 * MIN, { ...app, dismissed: true }), // 같은 프로젝트의 다른 워크스페이스 (한 폴더에 모인다, 확인함은 흐리게)
   ]
 }
 
 // 최근에 닫은 세션 칸 (예시 하나)
 const closedList = (lang) => {
   const ko = lang === 'ko'
-  return [{ sessionId: 'closed-1', agent: 'claude', workspaceId: 'website', workspaceName: ko ? '홈페이지' : 'website', title: ko ? '검색 페이지 속도 개선' : 'Speed up the search page', closedAt: Date.now() - 6 * MIN }]
+  return [{ sessionId: 'closed-1', agent: 'claude', workspaceId: 'search-speed', workspaceName: 'search-speed', project: ko ? '홈페이지' : 'website', title: ko ? '검색 페이지 속도 개선' : 'Speed up the search page', closedAt: Date.now() - 6 * MIN }]
 }
 
 const panelPage = `<!doctype html><html><head><meta charset="utf-8"><style>
@@ -46,7 +48,7 @@ const q = new URLSearchParams(location.search)
 document.documentElement.className = q.get('theme')
 if (q.get('zoom')) document.documentElement.style.zoom = q.get('zoom')
 const store = {}; const listeners = []
-const prefs = { keepDays: 7, notifyWaiting: true, notifyDone: false }
+const prefs = { keepDays: 7, notifyWaiting: true, notifyDone: false, seenByViewing: true }
 const snap = JSON.parse(decodeURIComponent(q.get('snap')))
 window.orca = { locale: q.get('lang'),
   plugin: { request: async (n) => (n === 'sessions.get' || n === 'sessions.refresh') ? snap : n === 'prefs.get' ? { ...prefs } : { ok: true, opened: true }, on() {} },
@@ -57,15 +59,15 @@ writeFileSync(join(work, 'panel.html'), panelPage)
 
 const SHOTS = [
   { file: 'screenshot-light.png', lang: 'en', theme: 'light', title: 'One glance, every agent',
-    bullets: ['Approval requests first, with what they ask', 'Everything else folds into its workspace folder, with counts', 'The workspace you are viewing is open', 'Click a chip to jump to its terminal'] },
+    bullets: ['Approval requests first, with what they ask', 'Everything else folds into one folder per project, with counts', 'The folder you are working in is open', 'Click a chip to jump to its terminal'] },
   { file: 'screenshot-settings.png', lang: 'en', theme: 'light', settings: true, title: 'Make it yours',
-    bullets: ['Your own picture instead of Dam', 'One picture for every state, or one per state', 'Another picture for the workspace folders, if you like', 'Choose the character size and the tab order', 'Pictures stay on this computer'] },
+    bullets: ['Your own picture instead of Dam', 'One picture for every state, or one per state', 'Another picture for the folders, if you like', 'Choose the character size and the tab order', 'Pictures stay on this computer'] },
   { file: 'screenshot-dark.png', lang: 'en', theme: 'dark', title: 'Follows your Orca theme',
     bullets: ['Light and dark', 'English, 한국어, 中文, 日本語', 'Status bar count + Cmd+Option+L jumps to the oldest approval'] },
   { file: 'screenshot-ko.png', lang: 'ko', theme: 'light', title: '한눈에 보는 에이전트',
-    bullets: ['승인이 필요한 세션을 맨 위에, 무엇을 묻는지까지', '나머지는 워크스페이스 폴더에 접어 두고 개수만', '보고 있는 워크스페이스는 펼쳐서', '칩을 누르면 그 터미널로 이동'] },
+    bullets: ['승인이 필요한 세션을 맨 위에, 무엇을 묻는지까지', '나머지는 프로젝트별 폴더에 개수와 함께', '보고 있는 폴더는 펼쳐서', '칩을 누르면 그 터미널로 이동'] },
   { file: 'screenshot-settings-ko.png', lang: 'ko', theme: 'light', settings: true, title: '내 마음대로',
-    bullets: ['담이 대신 내 그림', '한 장으로 모든 상태, 또는 상태마다 따로', '워크스페이스 폴더에는 다른 그림도', '캐릭터 크기와 탭 순서도 내가 정하기', '그림은 이 컴퓨터에만 저장'] },
+    bullets: ['담이 대신 내 그림', '한 장으로 모든 상태, 또는 상태마다 따로', '폴더에는 다른 그림도', '캐릭터 크기와 탭 순서도 내가 정하기', '그림은 이 컴퓨터에만 저장'] },
 ]
 
 const esc = (s) => s.replace(/[&<>"]/g, (c) => '&#' + c.charCodeAt(0) + ';')
@@ -141,7 +143,7 @@ const PICTURE = `(async () => { const c = document.createElement('canvas'); c.wi
   const blob = await new Promise((r) => c.toBlob(r, 'image/png')); const dt = new DataTransfer(); dt.items.add(new File([blob], 'cat.png', { type: 'image/png' }));
   document.querySelector('[data-slot=all]').dispatchEvent(new DragEvent('drop', { dataTransfer: dt, bubbles: true, cancelable: true })) })()`
 
-// 묶은 목록이라 보이는 칩은 넷: 내 차례 둘(승인·멈춤) + 펼쳐진 '보고 있는 워크스페이스'의 둘
+// 묶은 목록이라 보이는 칩은 넷: 내 차례 둘(승인·멈춤) + 펼쳐진 '보고 있는 폴더'의 둘
 for (const s of SHOTS) {
   const snapRows = rows(s.lang)
   const counts = { all: 6, waiting: 1, stopped: 1, done: 1, working: 2, idle: 1 }

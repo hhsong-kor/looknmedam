@@ -14,6 +14,7 @@ import { capFolds, FOLDS_KEY, groupKey, mergeFolds, parseFolds, removedKeys, wit
 import { langOf, t, type Lang } from './i18n'
 import type { Snapshot } from './protocol'
 import { PLUGIN_VERSION } from './report'
+import { lookAt, screenOf, viewStep, type Watch } from './seen'
 import {
   backgroundShells,
   countByCategory,
@@ -99,12 +100,26 @@ export const TIMING = {
   renameSync: 10_000,
   /** 워크스페이스를 바꾸거나 칩으로 터미널을 연 뒤, Orca 가 탭 전환을 반영할 때까지 기다렸다 읽는다 */
   focusSettle: 300,
+  /** Orca 에서 직접 본 완료를 확인함으로 내리기 전에 그 화면에 머물러야 하는 시간 (지나가기만 한 것은 내리지 않는다. src/seen.ts) */
+  seenDwell: 1_500,
+  /** 머문 시간을 기다리던 판단이 맞춰 둔 때보다 이만큼 넘게 늦었으면, 그 사이 컴퓨터가 잠들었던 것으로 본다 (머물던 줄은 다시 관측하고 처음부터 센다) */
+  seenLate: 5_000,
+  /** 배치 정보를 읽는 데 이보다 오래 걸렸으면, 읽는 사이 컴퓨터가 잠들었던 것으로 본다 (그 배치는 Orca 에서 본 완료에 쓰지 않고 새로 읽는다).
+   *  orca 명령 하나는 길어야 13초 안에 끝나거나 끊긴다 (src/cli.ts) → 제대로 읽힌 배치가 이보다 오래 걸릴 수는 없다 */
+  layoutGap: 15_000,
   /** 목록에서 빠진 터미널 줄을 '닫힌 세션' 후보로 두고 다음 sync 마다 다시 확인하는 기한.
    *  터미널 목록을 못 읽었을 때와, 터미널이 아직 남아 있을 때(탭을 닫으면 줄이 터미널보다 먼저 빠질 수 있다) */
   closedWait: 120_000
 }
 /** orca 명령 실행. 테스트가 바꿔 낀다 */
 export const CLI = { run: runOrca }
+/** 단조 시계(performance.now)가 있는가. 워커는 Node 에서 돌아 있다.
+ *  없는 곳이라면 Orca 에서 본 완료를 스스로 내리지 않는다 (seenCheck): 벽시계의 차이로는 머문 시간을 확정하지 않는다 (시각을 맞추면 건너뛴다) */
+const hasMono = (): boolean => typeof performance === 'object' && !!performance && typeof performance.now === 'function'
+/** 단조 시계 (ms). 벽시계(Date.now)와 달리 컴퓨터 시각을 맞춰도 건너뛰거나 뒤로 가지 않는다.
+ *  Orca 에서 본 완료의 머문 시간과 배치 정보의 새로움은 이것으로 잰다 (시각이 앞당겨졌다고 머문 것이 되지 않게).
+ *  단조 시계가 없으면 벽시계 값을 돌려주지만, 그 값으로는 아무것도 내리지 않는다 (hasMono) */
+const mono = (): number => (hasMono() ? performance.now() : Date.now())
 const LAYOUT_ARGS = ['terminal', 'list', '--include-visual-layouts', '--json', '--limit', '100'] as const
 /** 탭 표시 이름 (터미널·채팅 에이전트의 title) */
 const NAME_ARGS = ['agent', 'list', '--json'] as const
@@ -123,7 +138,7 @@ const PANEL_WAIT_MS = 2_000
 type Wait = { state: 'blocked' | 'waiting'; sawDialog: boolean; resumedAt?: number; waitSince?: number; unsure?: number }
 const isWaiting = (s: AgentState): s is 'blocked' | 'waiting' => s === 'blocked' || s === 'waiting'
 
-type Workspace = { id: string; name: string; project?: string | null; status?: { state: string; terminalCount: number } }
+type Workspace = { id: string; name: string; project?: string | null; projectId?: string | null; status?: { state: string; terminalCount: number } }
 
 /** 칩에 보일 프로젝트 이름. Orca 가 준 것만 쓴다 (프로젝트 묶음 폴더처럼 주지 않으면 보이지 않는다) */
 export function projectOf(w: Pick<Workspace, 'project'>): string {
@@ -137,6 +152,13 @@ export default function activate(orca: OrcaWorkerApi): void {
   const names = new Map<string, string>()
   /** 워크스페이스 id → 프로젝트(레포) 이름 */
   const projects = new Map<string, string>()
+  /** 워크스페이스 id → 프로젝트 id. 프로젝트가 없거나(폴더 워크스페이스) Orca 가 주지 않으면 없다 */
+  const projectIds = new Map<string, string>()
+  /** 줄에 넣을 프로젝트 id. 모르면 필드를 아예 넣지 않는다 (Orca 는 undefined 값이 든 응답을 거절한다) */
+  const projectIdOf = (workspaceId: string | null | undefined, prev: Row | undefined): Pick<Row, 'projectId'> => {
+    const projectId = (workspaceId && projectIds.get(workspaceId)) || prev?.projectId
+    return projectId ? { projectId } : {}
+  }
   /** 이벤트의 pane 키 → 목록 키 (이벤트에 터미널 id 가 빠져 와도 같은 줄로 모으려고) */
   const paneAlias = new Map<string, string>()
   /** 에이전트 세션 id → 목록 키 */
@@ -178,8 +200,11 @@ export default function activate(orca: OrcaWorkerApi): void {
   let stops = new Map<string, number>()
   /** 지난 실행에서 저장해 둔 멈춤 표시 가운데, 지금 상태에도 맞는지 아직 목록과 맞춰 보지 않은 줄 (settleMarks) */
   const uncheckedStops = new Set<string>()
-  /** 지금 Orca 에서 보고 있는 워크스페이스 (workspace.changed). 칩에 눈 표시를 붙일 때만 쓴다 */
+  /** 지금 Orca 에서 보고 있는 워크스페이스 (workspace.changed). 칩에 눈 표시를 붙일 때와, Orca 에서 직접 본 완료를 가릴 때 쓴다 */
   let focus: Focus = null
+  /** 그 화면을 알게 된 시각 (단조 시계). 이보다 먼저 읽기 시작한 배치는 Orca 에서 본 완료의 어떤 계산에도 쓰지 않는다 (옮겨 오기 전의 화면이다. src/seen.ts 의 since).
+   *  관측이 끊긴 때(컴퓨터가 잠들었다 깸: seenBreak)에도 지금으로 옮긴다 → 그때까지 읽은 배치를 모두 버린다 */
+  let focusAt = 0
   /** 패널이 화면에 보이는지 (panel.alive 의 visible. 알려 주지 않으면 보이는 것으로 본다) */
   let panelVisible = true
 
@@ -187,6 +212,8 @@ export default function activate(orca: OrcaWorkerApi): void {
   /** 터미널 id → 탭 자리 (앞/뒤를 볼 때만 쓴다). 못 읽었거나 실패하면 null (= behind 를 붙이지 않는다) */
   let layout: Layout | null = null
   let layoutAt = 0
+  /** 지금 가진 배치 정보를 읽기 시작한 시각 (단조 시계). Orca 에서 본 완료를 가릴 때, 이 시각 뒤에 알게 된 줄에는 이 정보를 쓰지 않는다 (src/seen.ts 의 asOf) */
+  let layoutFrom = 0
   /** 마지막으로 읽어 낸 배치 정보 (터미널 id → paneKey·창 제목을 찾을 때 쓴다). 실패해도 TIMING.namesKeep 동안은 둔다 */
   let nameLayout: Layout | null = null
   let nameLayoutAt = 0
@@ -219,12 +246,12 @@ export default function activate(orca: OrcaWorkerApi): void {
 
   const snapshot = (): Snapshot => {
     const list = sortRows(visible())
-    const here = focusedKeys(list, focus)
+    // 지금 화면은 '본 완료'의 판단(seenCheck)과 같은 곳에서 정리한다: 눈 표시와 그 판단이 어긋나지 않게
+    const screen = screenOf(list, focus, layout, layoutFrom)
+    const here = screen.here ?? new Set<string>()
     // 보고 있는 워크스페이스의 터미널 행인데 그 탭이 다른 터미널 탭 뒤에 있는 것이 확실하면 behind (배치 정보에 없으면 붙이지 않는다).
     // 채팅은 어느 채팅 탭이 앞인지 알 수 없지만, 그 워크스페이스에서 터미널 탭이 앞인 것이 확실하면(Pane.sure) 채팅은 모두 뒤에 있다
-    const shownIds = [...(focus?.terminals.map((t) => t.id) ?? []), ...list.filter((r) => here.has(r.key) && r.terminalId).map((r) => r.terminalId as string)]
-    const terminalShown = shownIds.some((id) => layout?.get(id)?.sure === true)
-    const behind = (r: Row) => (r.terminalId ? layout?.get(r.terminalId)?.front === false : !!r.chat && terminalShown)
+    const behind = (r: Row) => (r.terminalId ? layout?.get(r.terminalId)?.front === false : !!r.chat && screen.terminalShown)
     return {
       rev: ++rev,
       rows: here.size ? list.map((r) => (here.has(r.key) ? { ...r, here: true, ...(behind(r) ? { behind: true } : {}) } : r)) : list,
@@ -349,6 +376,22 @@ export default function activate(orca: OrcaWorkerApi): void {
   const usePrefs = (p: Prefs) => {
     prefs = p
     keepMs = p.keepDays * DAY_MS
+  }
+  /** 저장해 둔 설정을 읽어 냈는가. 저장소를 못 읽은 동안 prefs 는 기본값이다 → 그 값으로 Orca 에서 본 완료를 내리지 않고(꺼 뒀을 수 있다),
+   *  설정을 내주거나 저장하지도 않는다 (기본값에 한 가지만 바꾼 것으로 저장해 둔 값을 덮지 않게). 다시 읽기(sync)와 설정 요청 때마다 다시 읽어 본다 */
+  let prefsRead = false
+  /** prefs.set 의 차례. 읽기(prefs.get)와 설정 다시 읽기도 이것을 기다려, 저장 중에 연 패널이 옛 값을 받지 않게 한다 */
+  let prefsQueue: Promise<unknown> = Promise.resolve()
+  /** 저장해 둔 설정을 읽는다. 저장소를 못 읽으면 실패한다 (prefsRead 는 거짓으로 남는다).
+   *  저장소에 없으면 0.19.x 까지 Orca 설정(contributes.settings)에 있던 값을 한 번 옮겨 적는다. 그 설정을 못 읽으면 기본값으로 두고 적지 않는다 (다음 시작 때 다시 옮긴다) */
+  const readPrefs = async (): Promise<void> => {
+    const saved = await orca.storage.get(PREFS_KEY)
+    prefsRead = true
+    if (saved !== undefined && saved !== null) return usePrefs(parsePrefs(saved))
+    const old = await orca.settings.get().then(parsePrefs, () => null)
+    if (!old) return
+    usePrefs(old)
+    await orca.storage.set(PREFS_KEY, old).catch(() => {})
   }
 
   const notify = async (kind: 'waiting' | 'stopped' | 'done', row: Row) => {
@@ -613,12 +656,14 @@ export default function activate(orca: OrcaWorkerApi): void {
     const hadBehind = !!layout && [...layout.values()].some((p) => !p.front)
     layout = null
     layoutAt = 0
+    layoutFrom = 0
     cliRetryAt = Date.now() + TIMING.cliRetry
     if (cliState !== state) {
       cliState = state
       logError(`탭 정보를 읽지 못함 (orca 명령): ${message}`)
     }
     if (hadBehind && ready) publish(0)
+    seenCheck()
   }
   /** 마지막으로 sync 를 앞당긴 시각 (TIMING.renameSync) */
   let renameSyncAt = 0
@@ -627,6 +672,8 @@ export default function activate(orca: OrcaWorkerApi): void {
    *  quiet: 다시 읽기(sync)가 부른 것 → 그 sync 가 제목을 맞추고 패널에 보내므로 여기서는 알리지 않는다 */
   const refreshLayout = (quiet = false): Promise<'changed' | 'same' | false> => {
     layoutRun ??= (async () => {
+      const from = mono()
+      const wallFrom = Date.now()
       let res
       try {
         res = await CLI.run(LAYOUT_ARGS)
@@ -649,9 +696,14 @@ export default function activate(orca: OrcaWorkerApi): void {
       const renamed = [...rows.values()].some((r) => r.terminalId && here.has(r.key) && !sameTab(nameLayout?.get(r.terminalId), next.get(r.terminalId)))
       layout = next
       layoutAt = Date.now()
+      layoutFrom = from
       nameLayout = next
       nameLayoutAt = layoutAt
       cliState = 'ok'
+      // 읽는 데 명령의 상한보다 오래 걸렸다 (어느 시계로든): 읽는 사이 컴퓨터가 잠들었다 깬 것이다 → 언제의 화면인지 알 수 없다.
+      // 눈 표시·탭 이름에는 그대로 쓰지만, Orca 에서 본 완료에는 쓰지 않고 새로 읽는다
+      if (Math.max(Date.now() - wallFrom, mono() - from) > TIMING.layoutGap) seenBreak()
+      seenCheck()
       if (!quiet && ready) {
         // 탭이 바뀐 행이 있으면 다시 읽어 제목을 맞추고(TIMING.renameSync 에 한 번), 앞/뒤가 바뀌었으면 바로 보낸다
         if (renamed && Date.now() - renameSyncAt >= TIMING.renameSync) {
@@ -697,14 +749,23 @@ export default function activate(orca: OrcaWorkerApi): void {
   }
   let settleTimer: ReturnType<typeof setTimeout> | null = null
   /** 보고 있는 워크스페이스가 바뀌었거나 칩으로 터미널을 연 때: 앞에 있는 탭이 바뀌었을 수 있으니
-   *  Orca 가 탭 전환을 반영할 시간(TIMING.focusSettle)을 둔 뒤 한 번 읽는다. 겹친 호출은 하나로 */
+   *  Orca 가 탭 전환을 반영할 시간(TIMING.focusSettle)을 둔 뒤 한 번 읽는다. 겹친 호출은 하나로.
+   *  그때 다른 읽기가 돌고 있으면(전환 전에 시작했을 수 있다) 끝나기를 기다렸다가 새로 읽는다 */
   const layoutNow = () => {
     if (stopped) return
     watchFront()
     if (cliWaiting() || settleTimer) return
     settleTimer = setTimeout(() => {
       settleTimer = null
-      if (!stopped && !cliWaiting()) void refreshLayout()
+      if (stopped || cliWaiting()) return
+      // 지금 돌고 있는 읽기는 탭 전환 전에 시작한 것일 수 있다 → 그 결과에 얹히지 않고, 끝난 뒤 새로 읽는다
+      const running = layoutRun
+      if (!running) return void refreshLayout()
+      void running
+        .catch(() => {})
+        .then(() => {
+          if (!stopped && !cliWaiting() && !layoutRun) void refreshLayout()
+        })
     }, TIMING.focusSettle)
     ;(settleTimer as { unref?: () => void }).unref?.()
   }
@@ -717,12 +778,10 @@ export default function activate(orca: OrcaWorkerApi): void {
   const frontWanted = () => {
     if (stopped || cliWaiting() || !panelVisible || Date.now() - panelAliveAt >= PANEL_STALE_MS) return false
     const list = visible()
-    const here = focusedKeys(list, focus)
-    const shown = list.filter((r) => here.has(r.key) && (r.terminalId || r.chat))
-    if (!shown.length) return false
+    const screen = screenOf(list, focus, layout, layoutFrom)
+    if (!list.some((r) => screen.here?.has(r.key) && (r.terminalId || r.chat))) return false
     // 그 워크스페이스의 터미널(행이 없는 셸 탭 포함)을 탭으로 센다. 배치에 없는 터미널은 따로 센다 (모르면 읽어 본다)
-    const ids = [...(focus?.terminals.map((t) => t.id) ?? []), ...shown.flatMap((r) => (r.terminalId ? [r.terminalId] : []))]
-    return new Set(ids.map((id) => layout?.get(id)?.tabId || `?${id}`)).size >= 2
+    return screen.tabs >= 2
   }
   /** 다음 빠른 확인을 예약한다 (돌고 있거나 조건이 안 맞으면 그대로) */
   function watchFront() {
@@ -737,6 +796,68 @@ export default function activate(orca: OrcaWorkerApi): void {
       }
     }, TIMING.front)
     ;(frontTimer as { unref?: () => void }).unref?.()
+  }
+
+  // ── Orca 에서 직접 본 완료 ─────────────────────────────────────────────
+  // 패널의 칩을 눌러 열면 바로 확인함으로 옮긴다(openRow). 여기서는 패널을 거치지 않고 Orca 에서 그 세션을 본 경우를 챙긴다:
+  // 눈 표시가 붙는 줄(보고 있는 워크스페이스에서 앞에 떠 있는 줄)이 완료·멈춤이면 확인함으로 내린다. 언제 내릴지는 src/seen.ts 가 정한다
+  // (가서 머물면 내리고, 보고 있는 화면에서 끝난 것은 다른 곳으로 옮길 때 내린다). 설정 seenByViewing 으로 끈다.
+  // 목록·보고 있는 워크스페이스·배치 정보가 바뀔 때마다 한 번씩 판단한다. 기록은 이 워커가 도는 동안만 둔다 (저장하지 않는다)
+  // 시각은 단조 시계(mono)로 잰다. 벽시계는 잠자기를 알아채는 데만 쓴다 (seenDue, 배치를 읽는 데 걸린 시간)
+  let viewing: ReadonlyMap<string, Watch> = new Map()
+  let seenTimer: ReturnType<typeof setTimeout> | null = null
+  /** seenTimer 가 울리기로 한 벽시계 시각 */
+  let seenDue: number | null = null
+  let seenRead: ReturnType<typeof setTimeout> | null = null
+  /** 관측이 끊겼다 (컴퓨터가 잠들었다 깬 것으로 보인다): 그 사이는 본 시간이 아니다.
+   *  머물던 줄은 모르는 것으로 한 번 판단해 처음으로 돌리고, 지금까지 읽은 배치는 버린다 (focusAt) → 지금부터 새로 읽은 배치로 다시 센다 */
+  function seenBreak(): void {
+    const now = mono()
+    viewing = viewStep(viewing, visible(), () => ({ shown: null, asOf: now }), now, TIMING.seenDwell).next
+    focusAt = now
+    layoutNow()
+  }
+  function seenCheck(): void {
+    if (stopped || !ready) return
+    if (seenTimer) clearTimeout(seenTimer)
+    seenTimer = null
+    const due = seenDue
+    seenDue = null
+    // 저장해 둔 설정을 못 읽은 동안에는 꺼 둔 것일 수 있다 → 내리지 않는다.
+    // 단조 시계가 없을 때도 내리지 않는다: 벽시계의 차이로는 머문 시간을 확정하지 않는다
+    if (!prefsRead || !prefs.seenByViewing || !hasMono()) {
+      viewing = new Map()
+      return
+    }
+    // 머문 시간을 기다리던 판단이 한참 늦었다: 컴퓨터가 잠들었다 깼다 (시계가 그 사이를 세든 안 세든 벽시계로는 늦는다)
+    if (due !== null && Date.now() - due > TIMING.seenLate) seenBreak()
+    const now = mono()
+    const list = visible()
+    const screen = screenOf(list, focus, layout, layoutFrom, focusAt)
+    const res = viewStep(viewing, list, (row) => lookAt(row, screen, now), now, TIMING.seenDwell)
+    viewing = res.next
+    if (res.seen.filter(dismiss).length) {
+      saveDismissed()
+      publish(0)
+    }
+    // 가진 배치 정보가 그 줄을 알게 된 때보다 오래됐다 → 한 번 새로 읽는다 (다 읽으면 refreshLayout 이 여기를 다시 부른다).
+    // 읽는 중이면 그 읽기가 끝난 뒤의 판단이 다시 청한다
+    if (res.stale && !seenRead && !cliWaiting()) {
+      seenRead = setTimeout(() => {
+        seenRead = null
+        if (!stopped && !cliWaiting() && !layoutRun) void refreshLayout()
+      }, 0)
+      ;(seenRead as { unref?: () => void }).unref?.()
+    }
+    if (res.wakeAt !== null) {
+      const wait = Math.max(0, res.wakeAt - now)
+      seenDue = Date.now() + wait
+      seenTimer = setTimeout(() => {
+        seenTimer = null
+        seenCheck()
+      }, wait)
+      ;(seenTimer as { unref?: () => void }).unref?.()
+    }
   }
 
   // ── 승인 대기 미리보기 ─────────────────────────────────────────────────
@@ -1003,10 +1124,12 @@ export default function activate(orca: OrcaWorkerApi): void {
     if (stopped) return
     names.clear()
     projects.clear()
+    projectIds.clear()
     for (const w of workspaces) {
       names.set(w.id, w.name)
       const project = projectOf(w)
       if (project) projects.set(w.id, project)
+      if (w.projectId) projectIds.set(w.id, w.projectId)
     }
     // 최근에 닫은 세션: 하루가 지난 것과, 지운 워크스페이스의 것(다시 열 곳이 없다)은 뺀다
     closed = liveClosed(closed, Date.now()).filter((c) => !allWorkspaces || names.has(c.workspaceId))
@@ -1069,6 +1192,7 @@ export default function activate(orca: OrcaWorkerApi): void {
           // 이름·제목을 모르면 빈 값으로 두고, 화면에서 언어에 맞춰 채운다 (displayTitle)
           workspaceName: (wsId && names.get(wsId)) || prev?.workspaceName || '',
           project: (wsId && projects.get(wsId)) || prev?.project || '',
+          ...projectIdOf(wsId, prev),
           title:
             a.task?.title ||
             tabTitle ||
@@ -1195,14 +1319,8 @@ export default function activate(orca: OrcaWorkerApi): void {
       savedLocale = v
       if (!panelLocaleSet) lang = langOf(v) // 패널이 먼저 알려 줬으면 그 값이 최신이다
     }),
-    // 보관·알림: 저장소에 없으면 0.19.x 까지 Orca 설정(contributes.settings)에 있던 값을 한 번 옮겨 적는다.
-    // 어느 쪽이든 못 읽으면 기본값으로 두고 적지 않는다 (다음 시작 때 다시 옮긴다)
-    orca.storage.get(PREFS_KEY).then(async (saved) => {
-      if (saved !== undefined && saved !== null) return usePrefs(parsePrefs(saved))
-      const old = parsePrefs(await orca.settings.get())
-      usePrefs(old)
-      await orca.storage.set(PREFS_KEY, old).catch(() => {})
-    })
+    // 보관·알림 설정. 저장소를 못 읽으면 기본값으로 돌면서 다시 읽기(sync)마다 다시 읽어 본다 (rereadPrefs)
+    readPrefs()
   ])
     // allSettled: 하나를 못 읽어도 나머지를 다 읽은 뒤에 넘어간다 (하나가 실패하자마자 넘어가면, 늦게 읽힌 표시가 적용되지 못하고 지워진다)
     .then(() => {
@@ -1223,6 +1341,18 @@ export default function activate(orca: OrcaWorkerApi): void {
       }
     })
 
+  /** 시작할 때 못 읽은 설정을 다시 읽는다 (prefs.set 과 같은 차례로). 읽히면 그 값으로 목록과 Orca 에서 본 완료 판단을 맞춘다. 또 못 읽으면 실패한다 */
+  const rereadPrefs = (): Promise<void> => {
+    const run = prefsQueue.then(async () => {
+      if (prefsRead) return
+      await readPrefs()
+      if (ready) publish(0)
+      seenCheck()
+    })
+    prefsQueue = run.catch(() => {})
+    return run
+  }
+
   let running: Promise<void> | null = null
   let again = false
   /** 다시 읽기. 이미 돌고 있으면 끝난 뒤 한 번만 더 돈다 */
@@ -1235,8 +1365,10 @@ export default function activate(orca: OrcaWorkerApi): void {
       await boot
       do {
         again = false
+        if (!prefsRead) await rereadPrefs().catch(() => {})
         await syncOnce()
         ready = true
+        seenCheck()
       } while (again && !stopped)
     })().finally(() => {
       running = null
@@ -1300,6 +1432,7 @@ export default function activate(orca: OrcaWorkerApi): void {
       // 이름은 마지막으로 읽은 워크스페이스 목록이 우선 (이름을 바꾸면 이벤트에서도 바로 따라간다)
       workspaceName: (workspaceId && names.get(workspaceId)) || prev?.workspaceName || '',
       project: (workspaceId && projects.get(workspaceId)) || prev?.project || '',
+      ...projectIdOf(workspaceId, prev),
       // 터미널 제목은 자주 바뀐다(스피너 등). 이미 아는 제목(작업 제목)이 있으면 그대로 둔다
       title: prev?.title || goodTitle(e.title, prev?.agent ?? null) || '',
       agent: prev?.agent ?? null,
@@ -1316,6 +1449,7 @@ export default function activate(orca: OrcaWorkerApi): void {
     saveDismissed()
     saveStops()
     publish()
+    seenCheck()
     void refreshPreviews()
     watchWaits()
   })
@@ -1326,7 +1460,9 @@ export default function activate(orca: OrcaWorkerApi): void {
     const sig = (f: Focus) => JSON.stringify(f && [f.workspaceId ?? null, f.terminals.map((x) => x.id).sort()])
     if (sig(next) === sig(focus)) return
     focus = next
+    focusAt = mono()
     if (ready) publish(0) // 첫 sync 전에는 목록이 비어 있다. 그 뒤의 publish() 가 focus 를 읽어 here 를 붙인다
+    seenCheck() // 떠난 워크스페이스에서 보고 있던 완료를 내리고, 새로 온 곳의 완료는 머문 뒤에 내린다
     layoutNow() // 새로 본 워크스페이스의 앞 탭 (빠른 확인도 다시 시작한다)
   })
   orca.events.on('workspace.created', syncSoon)
@@ -1494,19 +1630,21 @@ export default function activate(orca: OrcaWorkerApi): void {
     publish(0)
     return { ok: true }
   }
-  /** prefs.set 의 차례. 읽기(prefs.get)도 이것을 기다려, 저장 중에 연 패널이 옛 값을 받지 않게 한다 */
-  let prefsQueue: Promise<unknown> = Promise.resolve()
-  /** 보관·알림 설정. 시작할 때 읽고 옮기는 것(boot)과 진행 중인 저장만 기다린다 (목록 읽기는 기다리지 않는다) */
+  /** 보관·알림 설정. 시작할 때 읽고 옮기는 것(boot)과 진행 중인 저장만 기다린다 (목록 읽기는 기다리지 않는다).
+   *  저장해 둔 값을 아직 못 읽었으면 다시 읽어 보고, 또 못 읽으면 실패를 돌려준다 (기본값을 저장된 값처럼 내주지 않는다) */
   orca.panels.handle('prefs.get', async () => {
     await boot
     await prefsQueue
+    if (!prefsRead) await rereadPrefs()
     return prefs
   })
   /** 설정 하나를 바꾼다. 차례로 처리해, 앞의 저장이 끝나기 전에 온 요청이 앞의 값을 되돌리지 않게 한다.
-   *  저장에 실패하면 값을 바꾸지 않고 실패를 돌려준다 (패널이 저장된 값으로 되돌린다) */
+   *  저장에 실패하면 값을 바꾸지 않고 실패를 돌려준다 (패널이 저장된 값으로 되돌린다).
+   *  저장해 둔 값을 아직 못 읽었으면 먼저 읽는다. 못 읽으면 저장하지 않는다 (기본값에 이 값만 바꾼 것으로 저장해 둔 값을 덮지 않게) */
   orca.panels.handle('prefs.set', ({ key, value }) => {
     const run = prefsQueue.then(async () => {
       await boot
+      if (!prefsRead) await readPrefs()
       const k = key as PrefKey
       const ok = !PREF_KEYS.includes(k)
         ? false
@@ -1518,6 +1656,7 @@ export default function activate(orca: OrcaWorkerApi): void {
       await orca.storage.set(PREFS_KEY, next)
       usePrefs(next)
       if (ready) publish(0) // 첫 sync 전에는 목록이 비어 있다. 그 sync 가 끝나면 새 보관 기간으로 내보낸다
+      seenCheck() // Orca 에서 본 완료 확인을 켜고 끈 것을 바로 따른다
       return next
     })
     prefsQueue = run.catch(() => {})
@@ -1627,6 +1766,8 @@ export default function activate(orca: OrcaWorkerApi): void {
     if (waitTimer) clearTimeout(waitTimer)
     if (frontTimer) clearTimeout(frontTimer)
     if (settleTimer) clearTimeout(settleTimer)
+    if (seenTimer) clearTimeout(seenTimer)
+    if (seenRead) clearTimeout(seenRead)
   }
 }
 

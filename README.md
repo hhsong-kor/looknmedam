@@ -19,7 +19,7 @@
 <p align="center">
   <img src="https://img.shields.io/badge/Orca-plugin-E8590C?style=flat-square" alt="Orca plugin" />
   <img src="https://img.shields.io/badge/license-MIT-22c55e?style=flat-square" alt="MIT license" />
-  <img src="https://img.shields.io/badge/version-0.24.0-0891b2?style=flat-square" alt="Version 0.24.0" />
+  <img src="https://img.shields.io/badge/version-0.25.0-0891b2?style=flat-square" alt="Version 0.25.0" />
   <img src="https://img.shields.io/badge/network-none-475569?style=flat-square" alt="No network requests" />
 </p>
 
@@ -42,7 +42,7 @@ Orca shows agent state on tabs, on worktree cards and in its Agents feed. That t
 - **See the question before you jump.** An approval chip shows the terminal's last lines — the command and the question — so you know if it is a quick "yes".
 - **A ping when it needs you.** A desktop notification the moment an agent starts waiting for approval, not only when it finishes.
 - **Stopped is not Done.** A session that ended on a failure, such as running out of tokens, shows as a red `Stopped` instead of hiding among `Done`.
-- **Done stays out of the way.** Done moves to `Seen` once you look, leaves after 7 days, or goes now with `×`.
+- **Done stays out of the way.** Done moves to `Seen` once you look, from the panel or in Orca itself, leaves after 7 days, or goes now with `×`.
 - **Background shells aren't "working".** A finished agent that left a dev server running turns grey (`Background shell`) instead of looking busy forever.
 - And Dam's face tells you the state before you read a word.
 
@@ -58,10 +58,12 @@ Orca shows agent state on tabs, on worktree cards and in its Agents feed. That t
 - **Status bar**: a bell icon (the same one as the sidebar panel) with counts like `Done 1 · Working 3`. When something needs approval it switches to the session that has waited longest, e.g. `Approval: Fix the login API +1` (orange, warning icon). With nothing waiting but a stopped session, it reads `Stopped 1 · Done 1` and turns red. Click it to jump to that terminal; with nothing waiting, it toggles the right sidebar.
 - **Shortcut `Cmd+Option+L`** (command palette: `Looknme Dam: Go to the session waiting for approval`): jump straight to the terminal that has waited longest for approval.
 - **Sidebar panel (bell icon)**: a stack of chips — Dam, the session name and its state. Filter with the `All · Approval · Stopped · Done · Working · Seen` tabs. In a narrow sidebar the tab row tightens its spacing and then hides the color dots to stay on one line, and wraps only when even that does not fit.
+  - The bar at the top has three icons and no text: ⚙ settings, a speech bubble (send feedback) and ☆ (star on GitHub). Hover an icon, or move keyboard focus to it, and a description of what it does shows right away. There is no refresh button: the list updates itself when a state changes, and if the list cannot be read the panel tries again after 3 seconds.
   - Approval chips pulse with an orange border and show the last few lines of the terminal (what the agent is asking). Done chips have a green border, stopped chips a red one.
-  - Under `All`, approval and stopped sessions stay open at the top as **Your turn**. The rest is grouped by workspace, one row each: a folder with your character's face looking out, the workspace name, and a pill per state with its count (`Done 4`, `Working 2`). The face shows the state that comes first in your order. Where the panel is too narrow for the name, the pills shrink to colored dots with numbers and then move below the name, so the name stays readable. Only the workspace you are viewing starts unfolded. Click a workspace to fold or unfold it (its folder opens and closes), or use **Collapse all** / **Expand all**. What you fold or unfold yourself is remembered and wins over that default, also when you go to that workspace later. The other tabs show a plain list, and **⚙ Settings** → *List layout* → *One list* brings the plain list back under `All` too.
+  - Under `All`, approval and stopped sessions stay open at the top as **Your turn**. The rest is grouped into folders, one per project, even when its sessions run in different workspaces (worktrees); sessions without a project are grouped by workspace. Each folder is one row: a small folder with your character's face looking out, its name, and a pill per state with its count (`Done 4`, `Working 2`). The face shows the state that comes first in your order. Where the panel is too narrow for the name, the pills shrink to colored dots with numbers, and a longer name wraps beside them, so the name stays readable. Inside a folder, the second line of each chip names its workspace, unless it has the same name as the folder. Only the folder with the workspace you are viewing starts unfolded. Click a folder to fold or unfold it, or use **Collapse all** / **Expand all**. What you fold or unfold yourself is remembered and wins over that default, also when you go to a workspace in that folder later. The other tabs show a plain list, and **⚙ Settings** → *List layout* → *One list* brings the plain list back under `All` too.
   - Order: approval → stopped → done → working → seen; within a group, the one waiting longest comes first.
-  - Click a chip to jump to its terminal. Opening a done or stopped chip, or pressing `✓`, moves it to `Seen`. `Mark all done as seen` does it for every done chip (stopped ones stay).
+  - Click a chip to jump to its terminal. Opening a done or stopped chip, or pressing `✓`, moves it to `Seen`. **✓✓ Mark all done as seen**, on the right of the list's title row under `All` and `Done`, does it for every done chip (stopped ones stay). Its label gets shorter in a narrow panel, down to just ✓✓, and it is hidden while nothing is done.
+  - A done or stopped session also moves to `Seen` when you look at it in Orca itself, without the panel. It follows the eye icon. One that was in another workspace or behind another tab moves once you go to it and stay for about 1.5 seconds (passing through does not count). One that finishes on the screen you are viewing stays until you switch to another tab or workspace, so that what finished while you were away still shows as `Done` when you come back; switching away right as it finishes leaves it as `Done`. In a workspace with two or more terminals the count starts once the front tab has been read again after the move, so it takes a little longer, and it starts over if the computer sleeps in between. A tab switch inside a workspace is noticed within about 3 seconds while the panel is open and within about 30 seconds while it is closed. While you are viewing a chat, file or browser tab the eye is also on the first terminal tab, so a done session there counts as seen too, and a move from the first terminal tab to such a tab goes unnoticed. A screen change made by a program rather than by you counts the same way. Without the `orca` command this works only in workspaces with at most one terminal. A session moved by mistake is still under the `Seen` tab, and **⚙ Settings** → *Seen* turns this off.
   - Hover a done, stopped or seen chip to show `×`, which removes it from the list. It comes back if that session starts working again.
   - `Stopped` is what Orca marks with a red dot: the main agent's turn ended on a failure (out of tokens or usage limit, an authentication error, …) or was cut off. A session you stopped yourself with `Esc` shows as `Done`, and while subagents are still running it stays `Working` until they finish. Orca does not tell plugins why a session stopped, so the reason is not shown. A session that stopped while the plugin was off, or on an older Orca that does not report how a turn ended, shows as `Done`.
   - When the agent has answered but a background shell (a dev server, say) is still running, Claude Code keeps reporting "working". For terminals working longer than a minute, the plugin reads the bottom lines once a minute; if there is a shell marker like `1 shell` and no busy marker ("esc to interrupt"), the chip turns grey and reads `Background shell`. This is a guess from screen text: if Claude Code changes its wording, the chip simply stays "working".
@@ -74,10 +76,10 @@ Orca shows agent state on tabs, on worktree cards and in its Agents feed. That t
 - **Recently closed**: close a tab by mistake and its session waits for a day at the bottom of the panel, under **Recently closed**. **↻ Reopen** opens a new tab in the same workspace and carries on with that conversation, the way Orca's own Resume does; if the conversation is already open in another tab, it takes you there instead. `×` removes it from the list, and the section folds with its header. The section stays visible with a one-line hint when nothing has been closed. It only lists terminal sessions whose tab is really gone: a workspace put to sleep, or an agent you quit with its tab left open, does not show up there. Not shown on older Orca versions that cannot resume a session from a plugin.
 - **Dam**: raises a hand when approval is needed, squeezes his eyes shut when stopped, sticks his tongue out when done, looks at his laptop while working, and sleeps once seen. A big badge in the corner (orange !, red ■, green ✓, blue …, grey Z) keeps the states easy to tell apart even on small chips.
 - **My character**: press **⚙** at the top of the panel and the whole panel becomes the settings screen; **←** at the top takes you back to the list. In these **⚙ Settings** you can use your own picture (your child, your pet, yourself) instead of Dam. Put one picture in *Every state*, or a different one per state. A small corner badge (!, ■, ✓, •, z) still shows the state. A square picture of 128×128 px or larger works best (the middle is cropped to a square, so keep the face centered). PNG, JPG, GIF, WebP and SVG work; pictures are cut to a 128px circle (a GIF keeps moving: up to about 43 KB it is kept as it is, and a larger one, up to 20 MB, is made into a small moving WebP; an extremely long or wide one is saved as a still, and the screen says so) and kept in the plugin's own storage on this computer. **Back to Dam** brings Dam back.
-- **Picture in the folders**: the workspace folders show your character as well (Dam's face until you add a picture). To put one picture in every folder whatever its state, add it under *Picture in the folders*, right below the character slots in the same **⚙ Settings**; the slot previews it inside a folder. It takes the same files and sizes as the character slots, but the picture is not cropped: the whole picture is scaled down to fit. **Remove** brings your character back to the folders, and **Back to Dam** removes this picture too.
-- **Character size**: in the same **⚙ Settings**, choose Normal, Large, Extra large, Huge or Largest for the character on each chip (28, 36, 48, 64 or 80 px). A preview chip right below the buttons shows the size you picked with your Working character, so you see it without going back to the list. Normal is the size it has always been; the chips grow with the larger sizes, and the larger the character, the less room is left for the title, so the two largest sizes suit a wider panel.
+- **Picture in the folders**: the folders show your character as well (Dam's face until you add a picture). To put one picture in every folder whatever its state, add it under *Picture in the folders*, right below the character slots in the same **⚙ Settings**; the slot previews it inside a folder. It takes the same files and sizes as the character slots, but the picture is not cropped: the whole picture is scaled down to fit. **Remove** brings your character back to the folders, and **Back to Dam** removes this picture too.
+- **Character size**: in the same **⚙ Settings**, choose Small, Normal, Large, Extra large, Huge or Largest for the character on each chip (22, 28, 36, 48, 64 or 80 px). A preview chip right below the buttons shows the size you picked with your Working character, so you see it without going back to the list. Normal is the size it has always been; Small leaves more room for the title; the chips grow with the larger sizes, and the larger the character, the less room is left for the title, so the two largest sizes suit a wider panel.
 - **Color of the workspace you are viewing**: in the same **⚙ Settings**, pick one of eight colors, or your own, for the chip background, the eye and the workspace name of the workspace you are viewing, and choose Subtle, Normal or Strong. It is adjusted for light and dark themes, and the dark theme's default is stronger than before.
-- **List layout**: in the same **⚙ Settings**, choose *By workspace* (default) or *One list* for the `All` tab.
+- **List layout**: in the same **⚙ Settings**, choose *By folder* (default) or *One list* for the `All` tab.
 - **Order**: in the same **⚙ Settings**, move Approval, Stopped, Done, Working and Seen up or down with ↑ ↓. The tabs and the chips under All follow your order; **Default order** puts it back. An order you set in an earlier version is kept, with Stopped placed right after Approval.
 - **Notifications**: a desktop notification when an agent starts waiting for approval or stops on a failure. The title says what happened and where, e.g. `Done — my-app › develop` (project › workspace, as on the chip). Done notifications are off by default.
 - **Send feedback or report a problem**: the speech bubble button next to ⚙ at the top of the panel opens a new GitHub issue. Ideas for making it better are as welcome as problems. The issue comes with diagnostics filled in (plugin and Orca API versions, OS, workspace and agent counts, recent errors). No workspace names, paths, session titles or terminal text are included, and you can edit or remove it before submitting.
@@ -90,8 +92,8 @@ Orca shows agent state on tabs, on worktree cards and in its Agents feed. That t
 
 ```
 Working ──(needs a human to allow something)──▶ Needs approval ──(allowed)──▶ Working
-Working ──(finished the instructions and stopped)──▶ Done ──(opened / ✓)──▶ Seen
-Working ──(ended on a failure or was cut off, e.g. out of tokens)──▶ Stopped ──(opened / ✓)──▶ Seen
+Working ──(finished the instructions and stopped)──▶ Done ──(opened / viewed in Orca / ✓)──▶ Seen
+Working ──(ended on a failure or was cut off, e.g. out of tokens)──▶ Stopped ──(opened / viewed in Orca / ✓)──▶ Seen
 Done / Stopped / Seen ──(new instructions)──▶ Working
 ```
 
@@ -102,21 +104,22 @@ Done / Stopped / Seen ──(new instructions)──▶ Working
 
 ## Settings
 
-Press **⚙** at the top of the panel. Next to your character, its size, the list layout, the order and the color of the workspace you are viewing, the settings screen has these three:
+Press **⚙** at the top of the panel. Next to your character, its size, the list layout, the order and the color of the workspace you are viewing, the settings screen has these four:
 
 | Setting | Default | Meaning |
 |---|---|---|
+| Seen → *Mark as seen when viewed in Orca* | on | Also move a done or stopped session to `Seen` when you look at it in Orca itself. Off: only opening it from the panel or pressing `✓` moves it |
 | Retention → *Keep finished sessions* | 7 days | How long done, stopped and seen sessions stay. 0 keeps them until the terminal closes |
 | Notifications → *When approval is needed* | on | Notification when an agent waits for approval or stops on a failure |
 | Notifications → *When an agent is done* | off | Notification when an agent finishes (can be frequent) |
 
-Since 0.20.0 they are no longer in Orca Settings → Plugins → Looknme Dam. Values you changed there in an earlier version are carried over when you update.
+Since 0.20.0 the keep and notification settings are no longer in Orca Settings → Plugins → Looknme Dam. Values you changed there in an earlier version are carried over when you update.
 
 ## Everything stays local
 
 - No network requests, no external fonts or scripts, no analytics.
 - Terminal text is read only for the last lines of a chip waiting for approval and the bottom lines of long-running ones. It is shown, never stored or sent.
-- Saved, in the plugin's own storage on this computer: seen, removed and stopped sessions, recently closed sessions (title, workspace and project names, agent and session ID; removed a day after closing, at the next check while Orca runs), the language, your character pictures (and the picture in the folders), the character size, the color of the workspace you are viewing, the list layout, the workspaces you folded or unfolded (by workspace ID; forgotten when you remove the workspace while the plugin runs, and at most about 200 are kept), your order, how long to keep finished sessions and your notification choices, and the last version whose update notice you closed.
+- Saved, in the plugin's own storage on this computer: seen, removed and stopped sessions, recently closed sessions (title, workspace and project names, agent and session ID; removed a day after closing, at the next check while Orca runs), the language, your character pictures (and the picture in the folders), the character size, the color of the workspace you are viewing, the list layout, the folders you folded or unfolded (by project ID, or by workspace ID without a project; the latter is forgotten when you remove the workspace while the plugin runs, and at most about 200 are kept), your order, how long to keep finished sessions, your notification choices and whether viewing in Orca marks as seen, and the last version whose update notice you closed.
 - The feedback and ☆ buttons and *What's new* only open a GitHub page in your browser (a prefilled issue, this repository, or the release notes). Nothing leaves your computer until you submit or star it yourself.
 
 <a id="install"></a>
@@ -136,7 +139,7 @@ Since 0.20.0 they are no longer in Orca Settings → Plugins → Looknme Dam. Va
 | `terminal:read` | Read the last few lines of a terminal waiting for approval (again every 3 to 10 seconds, to notice that you approved), and the bottom lines of long-running ones (shown only, never stored) |
 | `history:read` | Read session titles of chat-pane agents (not the conversation) |
 | `notifications:show` | Approval, stopped and done notifications |
-| `storage:own` | Remember seen/removed/stopped and recently closed sessions, the language, your own character pictures, the character size, the color of the workspace you are viewing, the list layout and folded workspaces, your order, how long to keep finished sessions and your notification choices (plugin-private storage) |
+| `storage:own` | Remember seen/removed/stopped and recently closed sessions, the language, your own character pictures, the character size, the color of the workspace you are viewing, the list layout and folded folders, your order, how long to keep finished sessions, your notification choices and whether viewing in Orca marks as seen (plugin-private storage) |
 | `settings:own` | Read, once, the keep-days and notification settings an earlier version saved in Orca's settings, to carry them over |
 
 It does not ask to type into terminals or read your files, and it starts an agent only when you press ↻ Reopen.
@@ -159,7 +162,7 @@ orca plugin dev watch . --json   # load into Orca and reload on save
 ```
 
 - `src/sessions.ts`: grouping, sorting, status-bar text, notification rules, preview lines (pure functions)
-- `src/groups.ts`: Your turn and the workspace groups, what is folded, their HTML (pure functions)
+- `src/groups.ts`: Your turn and the project folders, what is folded, their HTML (pure functions)
 - `src/closed.ts`: the recently closed list: keep for a day, at most 10, read what was saved (pure functions)
 - `src/worker.ts`: state collection, status bar, notifications, shortcut and commands, panel requests
 - `panel/index.html` → `src/panel.ts`: the sidebar panel; chip HTML lives in `src/chips.ts`
