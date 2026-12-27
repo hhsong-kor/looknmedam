@@ -170,15 +170,14 @@ export default function activate(orca: OrcaWorkerApi): void {
   const paneHeard = new Map<string, number>()
   /** 목록 키 → 마지막으로 알게 된 세션 id (/clear 하면 바뀐다). 터미널이 닫혔을 때 다시 열 세션을 고르는 데 쓴다 */
   const lastSession = new Map<string, string>()
-  /** 터미널 id 도 세션 id 도 없이 목록에 올라온 줄 (Orca 가 id 를 주지 않은 채팅): key → 목록이 마지막으로 알려 준 내용.
-   *  목록에는 워크스페이스와 에이전트 종류(base)·제목·상태·그 시각뿐이고 이벤트에는 pane 뿐이라 둘을 이을 값이 없다
-   *  → 그 워크스페이스에 이런 줄이 하나뿐일 때만 잇는다 (freeAnon). 같은 base 가 여럿이면 내용으로 가린다 (anonKeys) */
-  const anon = new Map<string, { base: string; title: string; state: string; at: number }>()
+  /** 터미널 id 도 세션 id 도 없이 목록에 올라온 줄의 key (Orca 가 id 를 주지 않은 채팅). key 가 워크스페이스와 에이전트 종류뿐이고
+   *  이벤트에는 pane 뿐이라 둘을 이을 값이 없다 → 그 워크스페이스에 이런 줄이 하나뿐일 때만 잇는다 (freeAnon) */
+  const anon = new Set<string>()
   /** 그 워크스페이스에서 아직 어느 pane 과도 잇지 않은 id 없는 줄의 key 들. 하나면 그 줄이고, 둘 이상이면 어느 줄인지 가릴 수 없다 */
   const freeAnon = (workspaceId: string | null | undefined): string[] => {
     if (!workspaceId) return []
     const linked = new Set(paneAlias.values())
-    return [...anon.keys()].filter((k) => !linked.has(k) && rows.get(k)?.workspaceId === workspaceId)
+    return [...anon].filter((k) => !linked.has(k) && rows.get(k)?.workspaceId === workspaceId)
   }
   /** 최근에 닫은 세션 (storage 'closed'). 새로 닫은 것이 맨 앞 */
   let closed: Closed[] = []
@@ -530,92 +529,6 @@ export default function activate(orca: OrcaWorkerApi): void {
     lastSession.delete(key)
     chatPanes.delete(key)
     anon.delete(key)
-  }
-
-  /** 줄의 key 를 바꾼다: 줄과 그 줄에 달린 표시(확인함·×·멈춤), 아직 쓰지 않은 판정, pane 과의 연결을 새 key 로 옮긴다. 새 key 에 줄이 없을 때만 부른다 */
-  const rekey = (from: string, to: string) => {
-    const row = rows.get(from)
-    if (!row) return
-    rows.set(to, { ...row, key: to })
-    for (const marks of [dismissed, hidden, stops]) {
-      const at = marks.get(from)
-      if (at === undefined) marks.delete(to)
-      else marks.set(to, at)
-      marks.delete(from)
-    }
-    for (const flags of [unchecked, uncheckedStops, turned, judged]) {
-      if (flags.delete(from)) flags.add(to)
-      else flags.delete(to)
-    }
-    const verdict = mainVerdicts.get(from)
-    if (verdict === undefined) mainVerdicts.delete(to)
-    else mainVerdicts.set(to, verdict)
-    const gen = touchedGen.get(from)
-    if (gen !== undefined) touchedGen.set(to, gen)
-    const pane = chatPanes.get(from)
-    if (pane) chatPanes.set(to, pane)
-    for (const [p, k] of paneAlias) if (k === from) paneAlias.set(p, to)
-    forget(from)
-  }
-
-  type Listed = { terminalId: string | null; title: string | null; agent: string | null; state: string; stateStartedAt: number; sessionId?: string | null }
-  /** 한 워크스페이스의 목록에서 id 없는 줄마다 key 를 정한다 (id 가 있는 줄의 자리는 undefined). fresh = 저장해 둔 표시를 물려받으면 안 되는 새 줄.
-   *  같은 종류(base)끼리, 지난번에 읽은 줄 가운데 같은 것을 찾아 그 줄의 key 를 잇는다: 내용(제목·상태·그 시각)이 그대로인 줄
-   *  → 상태와 시각이 같은 줄(제목만 바뀌었다) → 제목이 같은 줄(상태가 바뀌었다) → 하나씩만 남았으면 그 줄. 그래도 가릴 수 없으면 새 줄이다.
-   *  목록에 온 순서로는 맞추지 않는다: 순서가 바뀌면 그 줄의 확인함·×·멈춤이 다른 줄로 옮겨 간다.
-   *  새 줄은 그 종류에 하나뿐일 때만 번호 없는 key 를 쓰고 저장해 둔 표시를 따른다 (0.25.0 과 같다). 여럿이면 어느 줄의 표시인지 가릴 수 없어 따르지 않는다 */
-  const anonKeys = (workspaceId: string | undefined, agents: readonly Listed[]): { keys: (string | undefined)[]; fresh: Set<string> } => {
-    const keys: (string | undefined)[] = agents.map(() => undefined)
-    const fresh = new Set<string>()
-    const groups = new Map<string, number[]>()
-    agents.forEach((a, i) => {
-      if (a.terminalId || a.sessionId) return
-      const base = `${workspaceId ?? 'focused'}:${a.agent ?? '?'}`
-      groups.set(base, [...(groups.get(base) ?? []), i])
-    })
-    type Was = { title: string; state: string; at: number }
-    const same: ((a: Listed, was: Was) => boolean)[] = [
-      (a, was) => (a.title ?? '') === was.title && a.state === was.state && a.stateStartedAt === was.at,
-      (a, was) => a.state === was.state && a.stateStartedAt === was.at,
-      (a, was) => !!a.title && a.title === was.title
-    ]
-    for (const [base, all] of groups) {
-      let items = all
-      let old = [...anon].filter(([, was]) => was.base === base).map(([k]) => k)
-      const take = (i: number, key: string) => {
-        keys[i] = key
-        items = items.filter((x) => x !== i)
-        old = old.filter((k) => k !== key)
-      }
-      same.forEach((eq, step) => {
-        for (const i of [...items]) {
-          const hits = old.filter((k) => eq(agents[i], anon.get(k) as Was))
-          if (!hits.length) continue
-          // 내용이 그대로인 줄이 여럿이면 서로 가릴 것이 없다 → 아무 것이나. 그 밖에는 줄도 목록 항목도 하나로 좁혀질 때만 잇는다
-          const only = hits.length === 1 && items.filter((x) => eq(agents[x], anon.get(hits[0]) as Was)).length === 1
-          if (step === 0 || only) take(i, hits[0])
-        }
-      })
-      if (items.length === 1 && old.length === 1) take(items[0], old[0])
-      // 새 줄: 지금 있는 줄의 key 는 쓰지 않는다 (가리지 못한 옛 줄의 표시를 물려받지 않게)
-      let n = 1
-      for (const i of items) {
-        let key = base
-        while (rows.has(key) || keys.includes(key)) key = `${base}#${++n}`
-        keys[i] = key
-        if (all.length > 1 || key !== base) fresh.add(key)
-      }
-      // 이 종류의 id 없는 줄이 하나만 남았으면 번호 없는 key 로 되돌린다 (다시 시작해도 저장해 둔 표시가 그 줄에 맞게)
-      const [only] = all
-      const key = keys[only] as string
-      if (all.length === 1 && key !== base && rows.has(key) && !rows.has(base)) {
-        const was = anon.get(key)
-        rekey(key, base)
-        if (was) anon.set(base, was)
-        keys[only] = base
-      }
-    }
-    return { keys, fresh }
   }
 
   /** 목록에서 빠지는 줄이 '다시 열 수 있게 닫힌 세션'의 후보인가: 터미널 줄(채팅 아님), 세션 id 를 알고,
@@ -1324,17 +1237,16 @@ export default function activate(orca: OrcaWorkerApi): void {
         continue
       }
       if (stopped) return
-      // id 없는 줄: 같은 종류가 여럿이면 줄을 나눈다 (한 줄로 겹치면 하나만 보인다). 어느 줄인지는 내용으로 가린다
-      const nameless = anonKeys(workspaceId, agents)
-      for (const [i, a] of agents.entries()) {
-        const key = a.terminalId ?? (a.sessionId ? `s:${a.sessionId}` : (nameless.keys[i] as string))
+      /** id 없는 줄의 key 가 이 워크스페이스에서 몇 번 나왔는가 */
+      const nth = new Map<string, number>()
+      for (const a of agents) {
+        let key = a.terminalId ?? (a.sessionId ? `s:${a.sessionId}` : `${workspaceId ?? 'focused'}:${a.agent ?? '?'}`)
         if (!a.terminalId && !a.sessionId) {
-          if (nameless.fresh.has(key)) {
-            for (const marks of [dismissed, hidden, stops]) marks.delete(key)
-            unchecked.delete(key)
-            uncheckedStops.delete(key)
-          }
-          anon.set(key, { base: `${workspaceId ?? 'focused'}:${a.agent ?? '?'}`, title: a.title ?? '', state: a.state, at: a.stateStartedAt })
+          // 같은 종류가 여럿이면 뒤의 것에 #2, #3 을 붙여 줄을 나눈다 (한 줄로 겹치면 하나만 보인다). 목록에 온 순서로만 가른다
+          const n = (nth.get(key) ?? 0) + 1
+          nth.set(key, n)
+          if (n > 1) key += `#${n}`
+          anon.add(key)
         }
         seen.add(key)
         if (a.sessionId) {
