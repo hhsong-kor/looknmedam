@@ -1284,10 +1284,12 @@ export default function activate(orca: OrcaWorkerApi): void {
         // 두 시각 모두 Orca 가 그 세션에 적은 것이라 서로 견줄 수 있다 (이벤트를 받은 시각이나 이 컴퓨터의 시계와는 견주지 않는다: 원격 세션은 시계가 다르다)
         // 같은 완료에 머무는 동안에는 그 시각을 뒤로 물리지 않는다: 목록이 같은 완료의 시각을 앞뒤로 달리 주면(뒤로 갔다가 제자리로) 새 완료로 잘못 본다.
         // 지난 실행의 표시가 맞은 완료는 그 표시의 시각까지 같은 완료다 (settleMarks 가 그렇게 가렸다)
+        // 터미널 id 도 세션 id 도 없이 올라온 채팅은 견주지 않는다 (0.25.0 과 같게 둔다): 같은 종류가 한 key 에 겹쳐 있어, 다른 채팅의 완료 시각과 견주게 된다
         const listedAt = listedDone.get(key)
         const fresh = a.state === 'done' && listedAt !== undefined && a.stateStartedAt > listedAt
-        if (a.state === 'done') listedDone.set(key, Math.max(a.stateStartedAt, listedAt ?? a.stateStartedAt, cover ?? a.stateStartedAt))
-        else if (prev?.state === 'done') mainVerdicts.delete(key) // 다시 일한다 → 앞 완료에 온 판정은 버린다
+        if (a.state !== 'done') {
+          if (prev?.state === 'done') mainVerdicts.delete(key) // 다시 일한다 → 앞 완료에 온 판정은 버린다
+        } else if (a.terminalId || a.sessionId) listedDone.set(key, Math.max(a.stateStartedAt, listedAt ?? a.stateStartedAt, cover ?? a.stateStartedAt))
         apply(
           {
             key,

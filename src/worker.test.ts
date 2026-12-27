@@ -4905,3 +4905,24 @@ test('워크스페이스 목록이 잘려 왔을 때: Orca 가 지웠다고 알�
   assert.deepEqual(worker.refusals, [])
   await worker.deactivate()
 })
+
+test('터미널 id 도 세션 id 도 없이 목록에 올라온 채팅은 0.25.0 과 같다: 같은 종류가 한 줄에 겹쳐 있어도, 다른 채팅의 완료 시각을 그 줄의 새 완료로 보지 않는다', async () => {
+  const chat = (at: number) => ({ terminalId: null, title: null, agent: 'claude', state: 'done', stateStartedAt: at })
+  const list: unknown[] = [chat(T0 - 2000)]
+  const h = mockHost({
+    results: { 'workspace.list': WS, 'agents.list': (p: { workspaceId?: string }) => ({ agents: p?.workspaceId === 'w1' ? list : [] }) },
+    settings: { notifyWaiting: true, notifyDone: true },
+    storage: { ...KO, prefs: PREFS0 }
+  })
+  const worker = await mountWorker(main, { host: h })
+  await worker.request('sessions.get')
+  await worker.request('session.dismiss', { key: 'w1:claude' })
+  // 같은 종류의 다른 채팅이 목록에 더 왔다 (조금 뒤에 끝난 것). Orca 가 id 를 주지 않아 두 채팅이 한 줄에 겹친다
+  list.push(chat(T0 - 1000))
+  const snap = await worker.request('sessions.refresh')
+  assert.deepEqual(snap.rows.map((r) => [r.key, r.state, r.dismissed]), [['w1:claude', 'done', true]])
+  await wait()
+  assert.equal(paramsOf(h, 'notifications.show').length, 0)
+  assert.deepEqual(worker.refusals, [])
+  await worker.deactivate()
+})
