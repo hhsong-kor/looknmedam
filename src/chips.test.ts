@@ -29,15 +29,15 @@ const subText = (html: string) => {
 
 test('칩 둘째 줄: 프로젝트 › 워크스페이스. 이름이 같거나 프로젝트를 모르면 워크스페이스만', () => {
   const r = row('t1', 'done', '정리')
-  assert.equal(subText(chip({ ...r, project: 'gbike-gcoo', workspaceName: '운영' })), 'gbike-gcoo›운영 · 10분 전')
+  assert.equal(subText(chip({ ...r, project: 'acme-store', workspaceName: '운영' })), 'acme-store›운영 · 10분 전')
   assert.equal(subText(chip({ ...r, project: '03_Obsidian', workspaceName: '03_Obsidian' })), '03_Obsidian · 10분 전')
   assert.equal(subText(chip({ ...r, project: '' })), '홈페이지 · 10분 전')
   // 긴 프로젝트 이름은 끝 10글자를 따로 두어, 좁아지면 앞쪽만 … 로 줄어든다
-  const long = chip({ ...r, project: 'gbike-lambda-payment-webhook-router', workspaceName: 'main' })
-  assert.match(long, /<span class="ph">gbike-lambda-payment-webh<\/span><span class="pt">ook-router<\/span>/)
-  assert.deepEqual(splitProject('gbike-gcoo'), ['gbike-gcoo', ''])
+  const long = chip({ ...r, project: 'store-lambda-payment-webhook-router', workspaceName: 'main' })
+  assert.match(long, /<span class="ph">store-lambda-payment-webh<\/span><span class="pt">ook-router<\/span>/)
+  assert.deepEqual(splitProject('acme-store'), ['acme-store', ''])
   // 칩에 마우스를 올리면 전체 이름
-  assert.match(long, /title="정리\ngbike-lambda-payment-webhook-router › main · /)
+  assert.match(long, /title="정리\nstore-lambda-payment-webhook-router › main · /)
   // 프로젝트 이름의 HTML 특수문자
   assert.match(chip({ ...r, project: '<b>x</b>' }), /&#60;b&#62;x/)
 })
