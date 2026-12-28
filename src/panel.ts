@@ -5,7 +5,7 @@ import type { Snapshot } from './protocol'
 import { DAM, type Art } from './characters'
 import { closedHtml, firstFit, shellHtml, tabsHtml } from './chips'
 import type { Closed } from './closed'
-import { artOf, containSize, coverCrop, folderArtOf, keepsGif, keepsWhole, DEFAULT_VIEW, isCharacterKey, parseView, pickValue, viewCss, VIEW_COLORS, VIEW_KEY, type View, keyOf, MAX_SAVE_CHARS, parseCustom, parsePrefs, parseSize, PREFS_KEY, MOVING_PX, PICTURE_PX, PICTURE_SLOTS, readSlots, settingsHtml, slotJobs, SIZE_KEY, sizeVars, stepKeep, type CustomArt, type PictureSlot, type Prefs, PREF_KEYS, TOGGLE_KEYS, type Size } from './custom'
+import { artOf, containSize, coverCrop, folderArtOf, keepsGif, keepsWhole, DEFAULT_VIEW, isCharacterKey, parseView, pickValue, viewCss, VIEW_COLORS, VIEW_KEY, type View, keyOf, MAX_SAVE_CHARS, parseCustom, parsePrefs, parseSize, PREFS_KEY, MOVING_PX, PICTURE_PX, PICTURE_SLOTS, readSlots, settingsHtml, slotJobs, SIZE_KEY, sizeVars, compactList, stepKeep, type CustomArt, type PictureSlot, type Prefs, PREF_KEYS, TOGGLE_KEYS, type Size } from './custom'
 import { fileSizeText, gifDataUrl, isGif, movingWebp, parseGif, type Gif } from './gif'
 import { anyOpen, fitCounts, FOLDS_KEY, focusTargets, foldMemory, groupRows, latestRead, LAYOUT_KEY, listEntries, movedHeads, nameFits, parseFolds, parseLayout, patchList, retryRead, settledWithin, SHAPE_CLASSES, tipAbove, type Drawn, type Entry, type Folds, type ListLayout } from './groups'
 import { langOf, t } from './i18n'
@@ -214,7 +214,7 @@ html.dark #set .vsw { background:var(--sw-d); box-shadow:inset 0 0 0 1px rgba(25
 #dismissAll { display:inline-flex; align-items:center; gap:3px; color:var(--done-fg); font-weight:600; }
 #dismissAll svg { width:13px; height:13px; }
 .sec:not(.short) .short, .sec.short .full, .sec.icon .full { display:none; }
-/* 묶음 머리 줄: 폴더 그림 + 이름 + 상태 알약. 높이는 폴더(23px)와 위아래 여백이 정하고(27px) 캐릭터 크기 설정을 따르지 않는다 (목록이 다시 길어지지 않게).
+/* 묶음 머리 줄: 폴더 그림 + 이름 + 상태 알약. 높이는 폴더(23px)와 위아래 여백이 정하고(27px) 캐릭터를 크게 해도 커지지 않는다 (목록이 다시 길어지지 않게). 작게에서만 준다 (아래 .compact).
    접힌 묶음이 이어지면 줄 사이를 3px 로 좁힌다 (#list 의 gap 6px 에서 3px 를 뺀다) */
 .gh { all:unset; position:relative; box-sizing:border-box; width:100%; display:flex; align-items:center; gap:7px; padding:2px 8px 2px 5px; border-radius:var(--r-in); cursor:pointer; }
 .gh + .gh { margin-top:-3px; }
@@ -262,7 +262,17 @@ html.dark #set .vsw { background:var(--sw-d); box-shadow:inset 0 0 0 1px rgba(25
 /* 폴더 안의 둘째 줄: 이름에 3em 도 안 남으면 채팅·시간을 다음 줄로 보낸다 (좁은 패널 + 아주 큰 캐릭터에서도 둘 다 읽히게).
    자리가 있으면 이름은 제 길이까지 늘어나고 줄은 하나다 */
 .kid .sub { flex-wrap:wrap; } .kid .ws { flex:1 1 3em; max-width:max-content; } .kid .rest { flex:0 1 auto; white-space:normal; }
-@media (max-width: 240px) { .kid { margin-left:2px; padding-left:6px; } } /* 아주 좁으면 덜 들여 쓴다 (큰 캐릭터 + 긴 상태 글자가 넘치지 않게) */
+/* 캐릭터 크기 '작게': 폴더 그림과 칩의 위아래 여백도 줄여 목록을 짧게 한다 (src/custom.ts 의 compactList). 글자 크기는 그대로다.
+   폴더 줄은 누르는 높이의 최소인 24px(폴더 18 + 여백 3·3). 선과 들여쓰기는 작은 폴더(20px)에 맞춘다 */
+.compact #list { gap:4px; } .compact .chip { padding-top:1px; padding-bottom:1px; }
+.compact .gh { padding:3px 8px 3px 5px; } .compact .gh + .gh { margin-top:-1px; }
+.compact .gh + .gh::before, .compact .kid + .gh::before { left:32px; top:-2px; }
+.compact .fo { width:20px; height:18px; }
+.compact .fo .bk { top:5px; width:18px; height:13px; }
+.compact .fo .fa { left:4px; width:12px; height:12px; } .compact .fo .fa.own { height:10px; }
+.compact .fo .fr { top:11px; width:18px; height:7px; }
+.compact .kid { margin-top:-4px; margin-left:14px; padding-top:4px; }
+@media (max-width: 240px) { .kid, .compact .kid { margin-left:2px; padding-left:6px; } } /* 아주 좁으면 덜 들여 쓴다 (큰 캐릭터 + 긴 상태 글자가 넘치지 않게) */
 /* 맨 위 바 (⚙·의견·별): 배경 없이 그림 버튼만 왼쪽에 두고 탭 바에 붙인다. 0.23 까지는 패널 맨 아래에 있었다 (뼈대는 src/chips.ts 의 shellHtml) */
 #bar { position:relative; display:flex; align-items:center; gap:2px; margin-bottom:2px; padding:0 1px; }
 #bar button { all:unset; box-sizing:border-box; display:inline-flex; white-space:nowrap; align-items:center; justify-content:center; height:24px; line-height:1; cursor:pointer; padding:0 6px; border-radius:var(--r-in); color:var(--bar-fg); font-size:11px; } /* 너비 26px (눌러지는 곳 24px 이상) */
@@ -342,6 +352,7 @@ try {
 } catch {}
 const applySize = () => {
   for (const [name, value] of Object.entries(sizeVars(size))) document.documentElement.style.setProperty(name, value)
+  document.documentElement.classList.toggle('compact', compactList(size))
 }
 applySize()
 /** 보고 있는 워크스페이스 색 (#7, 사용자가 ⚙ 에서 고름). 크기처럼 저장소를 읽기 전에도 지난번 색으로 그리도록 localStorage 에도 둔다.

@@ -1021,7 +1021,7 @@ test('접힌 묶음 줄 사이에는 가는 선을 긋는다: 줄마다 테두�
   assert.ok(rule('.kid + .gh::before').startsWith(line))
   // 칸 제목 바로 아래의 첫 줄 위에는 긋지 않는다
   const drawn = [...STYLE.matchAll(/([^{}]+)\{/g)].flatMap((x) => x[1].split(',').map((v) => v.trim())).filter((v) => v.endsWith('.gh::before'))
-  assert.deepEqual([...new Set(drawn)].sort(), ['.gh + .gh::before', '.kid + .gh::before'])
+  assert.deepEqual([...new Set(drawn.map((v) => v.replace(/^\.compact /, '')))].sort(), ['.gh + .gh::before', '.kid + .gh::before']) // .compact 는 작게의 같은 줄
   // 폴더는 건너뛰고 이름이 시작하는 곳부터 알약의 오른쪽 끝까지: 왼쪽 여백 + 폴더 너비 + 폴더와 이름 사이
   const [, , right, , left] = /padding:(\d+)px (\d+)px (\d+)px (\d+)px/.exec(rule('.gh'))!.map(Number) // 위 오른쪽 아래 왼쪽
   assert.equal(px(line, 'left'), left + px(rule('.fo'), 'width') + px(rule('.gh'), 'gap'))
@@ -1038,6 +1038,36 @@ test('접힌 묶음 줄 사이에는 가는 선을 긋는다: 줄마다 테두�
   assert.equal(gap, 3)
   assert.equal(px(line, 'top'), -(gap + 1) / 2)
   assert.equal(px(rule('.kid + .gh::before').slice(line.length), 'top'), -px(rule('#list'), 'gap') / 2)
+})
+
+test('캐릭터 크기 작게(.compact): 폴더 그림과 칩의 위아래 여백도 줄어 목록이 짧아진다. 선·들여쓰기는 작은 폴더에 맞고, 누르는 높이는 24px 이상이다', () => {
+  // 뒤에 오는 선언이 이긴다: 보통의 규칙에 작게의 규칙을 덧붙여 마지막 값을 읽는다
+  const px = (sel: string, prop: string) => Number([...`${rule(sel)};${rule(`.compact ${sel}`)}`.matchAll(new RegExp(`(?:^|[;\\s])${prop}:(-?\\d+(?:\\.\\d+)?)px`, 'g'))].at(-1)?.[1])
+  const [top, , bottom, left] = /padding:(\d+)px (\d+)px (\d+)px (\d+)px/.exec(rule('.compact .gh'))!.slice(1).map(Number)
+  const row = px('.fo', 'height') + top + bottom
+  assert.equal(row, 24) // 보통은 27px. 누르는 높이의 최소
+  assert.ok(px('.fo', 'width') < 26 && px('.fo', 'height') < 23)
+  // 폴더의 세 겹은 폴더 안에 있고, 직접 넣은 그림은 앞판보다 1px 위에서 끝난다
+  for (const part of ['.fo .bk', '.fo .fr']) assert.equal(px(part, 'top') + px(part, 'height'), px('.fo', 'height'), part)
+  for (const part of ['.fo .bk', '.fo .fa', '.fo .fr']) assert.ok(px(part, 'left') * 2 + px(part, 'width') === px('.fo', 'width'), part)
+  assert.equal(px('.fo .fa.own', 'height'), px('.fo .fr', 'top') - 1)
+  // 가는 선은 이름이 시작하는 곳부터, 줄 사이 틈의 가운데에
+  const gap = px('#list', 'gap')
+  assert.equal(gap, 4)
+  const between = gap + px('.gh + .gh', 'margin-top')
+  assert.equal(between, 3)
+  assert.equal(px('.gh + .gh::before', 'left'), left + px('.fo', 'width') + px('.gh', 'gap'))
+  assert.equal(px('.kid + .gh::before', 'left'), px('.gh + .gh::before', 'left'))
+  assert.equal(px('.gh + .gh::before', 'top'), -(between + 1) / 2)
+  assert.equal(px('.kid + .gh::before', 'top'), -gap / 2)
+  // 들여 쓴 칩의 세로선은 작은 폴더의 가운데에서 내려오고, 줄 사이를 끊기지 않게 덮는다
+  const inset = Number(/margin-left:(\d+)px/.exec(rule('.compact .kid'))?.[1]) // 첫 규칙. 뒤의 2px 는 아주 좁은 패널의 것이다
+  assert.ok(Math.abs(inset + 0.75 - (left + px('.fo', 'width') / 2)) <= 0.5)
+  assert.equal(px('.kid', 'margin-top'), -gap)
+  assert.equal(px('.kid', 'padding-top'), gap)
+  // 아주 좁은 패널의 덜 들여 쓰기는 작게에서도 이긴다 (.compact .kid 가 더 구체적이라 따로 적는다)
+  assert.match(STYLE, /@media \(max-width: 240px\) \{ \.kid, \.compact \.kid \{ margin-left:2px; padding-left:6px; \} \}/)
+  assert.match(rule('.compact .chip'), /padding-top:1px; padding-bottom:1px/)
 })
 
 test('직접 넣은 그림은 앞판 위로 보이는 높이 안에 통째로 들어간다 (가로로 긴 그림이 앞판 뒤로 사라지지 않게)', () => {
