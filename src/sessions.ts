@@ -48,6 +48,10 @@ export type Row = {
   here?: boolean
   /** 보고 있는 워크스페이스의 터미널 행인데 그 탭이 다른 터미널 탭 뒤에 있다. 워커가 스냅샷을 만들 때만 붙이고 저장하지 않는다 */
   behind?: boolean
+  /** 에이전트의 세션 id. 책갈피를 꽂을 수 있는 줄에만, 워커가 스냅샷을 만들 때 붙인다 (src/pins.ts) */
+  sessionId?: string
+  /** 책갈피를 꽂은 세션. 패널이 그리기 전에 붙인다 (markRows) */
+  pinned?: boolean
 }
 
 /** Orca 가 알려 주는 지금 보고 있는 워크스페이스: 워크스페이스 id 와 그 터미널 id. 없으면 null.
@@ -170,7 +174,7 @@ export function matches(row: Row, filter: Category): boolean {
 }
 
 /** 화면에 보일 제목. 제목을 모르는 세션은 "claude 채팅" / "에이전트" 처럼 언어에 맞춰 붙인다 */
-export function displayTitle(row: Row, lang: Lang): string {
+export function displayTitle(row: Pick<Row, 'title' | 'chat' | 'agent'>, lang: Lang): string {
   if (row.title.trim()) return row.title
   const m = t(lang)
   return row.chat ? m.agentChat(row.agent || m.agent) : row.agent || m.agent

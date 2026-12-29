@@ -8,10 +8,11 @@
 import type { HostParams } from 'orca/host'
 import type { OrcaWorkerApi } from 'orca/worker'
 import { runOrca } from './cli'
-import { addClosed, liveClosed, parseClosed, RESUMABLE, type Closed } from './closed'
+import { addClosed, CLOSED_MAX, liveClosed, parseClosed, RESUMABLE, type Closed } from './closed'
 import { parsePrefs, PREF_KEYS, PREFS_KEY, type PrefKey, type Prefs } from './custom'
 import { capFolds, FOLDS_KEY, groupKey, mergeFolds, parseFolds, removedKeys, withoutFolds, type Folds } from './groups'
 import { langOf, t, type Lang } from './i18n'
+import { addPin, MAX_PINS, parsePins, pinOf, PINS_KEY, removePin, type Pin, type PinView } from './pins'
 import type { Snapshot } from './protocol'
 import { PLUGIN_VERSION } from './report'
 import { lookAt, screenOf, viewStep, type Watch } from './seen'
@@ -133,6 +134,8 @@ const PANEL_WAIT_MS = 2_000
 /** 같은 pane 의 이벤트가 앞서 받은 것보다 이 시간 안쪽으로 앞선 시각이면 늦게 도착한 옛 이벤트로 보고 버린다.
  *  이보다 더 앞선 시각이면 늦은 것이 아니라 컴퓨터 시각이 뒤로 맞춰진 것이다 → 받는다 (안 그러면 그 차이만큼 이벤트를 모두 버린다) */
 const LATE_EVENT_MS = 60_000
+/** 책갈피를 이어 연 뒤 이 시간까지는 다시 눌러도 그 탭으로만 간다 (에이전트가 뜨는 중에 두 번 열지 않게) */
+const OPENED_WAIT_MS = 30_000
 
 /** 승인 대기 중인 줄을 화면으로 본 결과. state 는 Orca 가 준 상태(되돌릴 때 쓴다), resumedAt 은 작업 중으로 바꾼 시각 */
 /** 승인 대기 하나에서 화면으로 알아낸 것.
@@ -170,8 +173,29 @@ export default function activate(orca: OrcaWorkerApi): void {
   const paneHeard = new Map<string, number>()
   /** 목록 키 → 마지막으로 알게 된 세션 id (/clear 하면 바뀐다). 터미널이 닫혔을 때 다시 열 세션을 고르는 데 쓴다 */
   const lastSession = new Map<string, string>()
+  /** 행 key → 그 세션 id 를 마지막으로 확인한 상태의 시각 (Orca 시각). 그 뒤에 시작한 상태를 목록이 세션 id 없이 알리면
+   *  같은 탭에서 새 대화를 시작했을 수 있다 → 다시 확인될 때까지 책갈피에는 쓰지 않는다 (sessionOf) */
+  const sessionAt = new Map<string, number>()
+  const sessionUnsure = new Set<string>()
+  const knowSession = (key: string, sessionId: string, at: number) => {
+    lastSession.set(key, sessionId)
+    sessionAt.set(key, at)
+    sessionUnsure.delete(key)
+  }
+  /** 책갈피가 쓰는, 그 줄의 확실한 세션 id */
+  const sessionOf = (key: string): string | undefined => (sessionUnsure.has(key) ? undefined : lastSession.get(key))
   /** 최근에 닫은 세션 (storage 'closed'). 새로 닫은 것이 맨 앞 */
   let closed: Closed[] = []
+  /** 책갈피 (storage 'pins', src/pins.ts). 꽂은 순서. 세션 id 로 기억한다 */
+  let pins: readonly Pin[] = []
+  /** 책갈피의 세션 id → 그 세션의 줄 key. 같은 세션이 두 탭에 있으면 처음 고른 줄에 머문다 (다시 읽을 때마다 오가지 않게) */
+  const pinRows = new Map<string, string>()
+  /** 책갈피에서 이어 열었지만 아직 줄이 없는 세션 → 그 터미널 id (에이전트가 상태를 알리기 전) */
+  const openedPins = new Map<string, { terminalId: string; at: number }>()
+  /** 이번 실행에서 뺀 책갈피. 줄이 없는 것도 되돌릴 수 있게 둔다 */
+  const removedPins = new Map<string, Pin>()
+  /** 마지막으로 읽은 워크스페이스 목록이 잘리지 않았는가 (아직 못 읽었으면 거짓) */
+  let listedAll = false
   /** 업데이트 소식을 띄울 버전 (시작할 때 정한다, 닫으면 null). src/update.ts */
   let updateNotice: string | null = null
   /** 마지막으로 이벤트가 그 줄을 바꾼 시점의 sync 세대 */
@@ -259,9 +283,40 @@ export default function activate(orca: OrcaWorkerApi): void {
   const closedOn = () => minor() >= 9
   const retryAfter = (e: unknown) => (e as { retryAfterMs?: number })?.retryAfterMs ?? 2_000
 
-  /** 목록에 보일 세션: × 로 지운 것과 보관 기간이 지난 완료는 뺀다 */
-  const visible = (now = Date.now()) =>
-    [...rows.values()].filter((r) => !hidden.has(r.key) && !expired(r, now, keepMs))
+  /** 그 책갈피의 줄 (지금 그 세션이 도는 탭·채팅). 없으면 undefined */
+  const pinRow = (sessionId: string): Row | undefined => {
+    const was = pinRows.get(sessionId)
+    if (was !== undefined && rows.has(was) && sessionOf(was) === sessionId) return rows.get(was)
+    // 같은 세션이 두 탭에 있으면 목록에 보이던 줄부터 (× 로 지웠거나 보관 기간이 지난 줄을 되살리지 않게)
+    const same = [...rows.values()].filter((r) => sessionOf(r.key) === sessionId)
+    const row = same.find((r) => !hidden.has(r.key) && !expired(r, Date.now(), keepMs)) ?? same[0]
+    if (row) pinRows.set(sessionId, row.key)
+    else pinRows.delete(sessionId)
+    return row
+  }
+  const pinKeys = () => new Set(pins.map((p) => pinRow(p.sessionId)?.key))
+
+  /** 목록에 보일 세션: × 로 지운 것과 보관 기간이 지난 완료는 뺀다. 책갈피를 꽂은 것은 남긴다 */
+  const visible = (now = Date.now()) => {
+    const kept = pinKeys()
+    return [...rows.values()].filter((r) => kept.has(r.key) || (!hidden.has(r.key) && !expired(r, now, keepMs)))
+  }
+
+  /** 이벤트와 목록이 세션 id 를 주는 Orca 인가 (host API 1.8 부터). 아니면 책갈피를 쓸 수 없다 */
+  const pinsOn = () => minor() >= 8
+  /** agent.resume 으로 대화를 이어 열 수 있는가. 채팅은 안 된다: 플러그인 API 에는 채팅을 여는 방법이 없고, agent.resume 은 늘 새 터미널에서 연다 */
+  const canResume = (p: Pin): boolean => closedOn() && !p.chat && !!p.workspaceId && !!p.agent && RESUMABLE.has(p.agent)
+  const pinView = (p: Pin): PinView => {
+    const row = pinRow(p.sessionId)
+    if (row) return { ...pinOf(row, p.sessionId, p), key: row.key }
+    const ws = p.workspaceId
+    const base = { ...p, workspaceName: (ws && names.get(ws)) || p.workspaceName }
+    if (openedPins.has(p.sessionId)) return { ...base, open: 'opened' }
+    // 그 워크스페이스를 못 읽었으면 닫혔는지 알 수 없다
+    if (ws && (unread.has(ws) || (!names.has(ws) && !listedAll && !removedWorkspaces.has(ws)))) return { ...base, open: 'checking' }
+    if (!ws || !names.has(ws)) return { ...base, open: 'none' }
+    return { ...base, open: canResume(p) ? 'resume' : 'workspace' }
+  }
 
   const snapshot = (): Snapshot => {
     const list = sortRows(visible())
@@ -271,12 +326,21 @@ export default function activate(orca: OrcaWorkerApi): void {
     // 보고 있는 워크스페이스의 터미널 행인데 그 탭이 다른 터미널 탭 뒤에 있는 것이 확실하면 behind (배치 정보에 없으면 붙이지 않는다).
     // 채팅은 어느 채팅 탭이 앞인지 알 수 없지만, 그 워크스페이스에서 터미널 탭이 앞인 것이 확실하면(Pane.sure) 채팅은 모두 뒤에 있다
     const behind = (r: Row) => (r.terminalId ? layout?.get(r.terminalId)?.front === false : !!r.chat && screen.terminalShown)
+    const pinned = new Set(pins.map((p) => p.sessionId))
+    // 책갈피를 꽂을 수 있는 줄에는 세션 id 를 붙인다 (저장해 둔 책갈피를 못 읽은 동안에는 붙이지 않는다 → 리본이 없다)
+    const canPin = pinsOn() && !unloaded.has(PINS_KEY)
+    const withId = (r: Row): Row => {
+      const sessionId = canPin ? sessionOf(r.key) : undefined
+      return sessionId ? { ...r, sessionId } : r
+    }
     return {
       rev: ++rev,
-      rows: here.size ? list.map((r) => (here.has(r.key) ? { ...r, here: true, ...(behind(r) ? { behind: true } : {}) } : r)) : list,
+      rows: list.map((r) => withId(here.has(r.key) ? { ...r, here: true, ...(behind(r) ? { behind: true } : {}) } : r)),
       counts: countByCategory(list),
       // 다시 열기(agent.resume)는 host API 1.9 부터 → 그 전에는 칸을 보내지 않는다 (패널은 칸을 그리지 않는다)
-      ...(closedOn() ? { closed: liveClosed(closed, Date.now()) } : {}),
+      // 책갈피를 꽂은 세션은 책갈피 칸에 있으므로 여기서는 뺀다
+      ...(closedOn() ? { closed: liveClosed(closed, Date.now()).filter((c) => !pinned.has(c.sessionId)).slice(0, CLOSED_MAX) } : {}),
+      ...(pinsOn() ? { pins: canPin ? pins.map(pinView) : null } : {}),
       ...(updateNotice ? { update: updateNotice } : {})
     }
   }
@@ -299,7 +363,7 @@ export default function activate(orca: OrcaWorkerApi): void {
       postTimer = null
       if (stopped) return
       const snap = snapshot()
-      const panelSig = JSON.stringify([snap.rows, snap.closed ?? null, snap.update ?? null])
+      const panelSig = JSON.stringify([snap.rows, snap.closed ?? null, snap.update ?? null, snap.pins ?? null])
       if (panelSig !== lastPanel) {
         lastPanel = panelSig
         orca.panels.post('sessions.changed', snap)
@@ -324,7 +388,7 @@ export default function activate(orca: OrcaWorkerApi): void {
   // ── 완료 확인 표시 저장 (바뀌었을 때만) ────────────────────────────────
   /** 저장해 둔 기록 가운데 아직 읽어 내지 못한 것 (시작할 때 저장소 읽기가 실패했다). 못 읽은 기록은 저장하지 않는다:
    *  이번 실행에서 생긴 것만으로 저장해 둔 것을 덮게 된다. 다시 읽기(sync)마다 다시 읽어, 읽히면 그 사이 생긴 것과 합친다 (설정의 prefsRead 와 같다) */
-  const unloaded = new Set([DISMISSED, HIDDEN, STOPPED, PANES, CLOSED])
+  const unloaded = new Set<string>([DISMISSED, HIDDEN, STOPPED, PANES, CLOSED, PINS_KEY])
   /** 못 읽은 기록이 있는 동안 이번 실행에서 상태가 바뀐 줄. 뒤늦게 읽힌 옛 표시를 이 줄에는 붙이지 않는다 (그 표시를 한 뒤에 다시 일했다) */
   const turned = new Set<string>()
   /** 못 읽은 기록이 있는 동안 이번 실행에서 이벤트가 판정(성공이든 실패든)을 알려 준 줄. 상태가 그대로 완료여도, 뒤늦게 읽힌 옛 멈춤 표시를 이 줄에는 붙이지 않는다 (이번 판정이 더 새롭다) */
@@ -401,6 +465,46 @@ export default function activate(orca: OrcaWorkerApi): void {
     closed = next
     saveClosed()
     return true
+  }
+
+  let pinsQueue: Promise<unknown> = Promise.resolve()
+  /** 책갈피를 바꾼다. 온 차례대로 하나씩, 저장이 된 뒤에만 바뀐 것으로 친다. 저장해 둔 것을 아직 못 읽었으면 먼저 읽고,
+   *  못 읽거나 못 쓰면 실패한다 (빈 목록이나 일부로 저장해 둔 책갈피를 덮지 않게) */
+  const changePins = (change: (now: readonly Pin[]) => readonly Pin[]): Promise<void> => {
+    const run = pinsQueue.then(async () => {
+      if (unloaded.has(PINS_KEY)) await load(PINS_KEY)
+      const next = change(pins)
+      if (next === pins) return
+      await orca.storage.set(PINS_KEY, [...next])
+      pins = next
+    })
+    pinsQueue = run.catch(() => {})
+    return run
+  }
+  /** 줄이 있는 책갈피의 이름·워크스페이스를 지금 것으로 맞춰 둔다 (탭을 닫은 뒤에도 마지막 이름으로 보이게). 못 쓰면 다음 다시 읽기 때 또 한다 */
+  const refreshPins = () => {
+    if (unloaded.has(PINS_KEY)) return
+    changePins((now) => {
+      const next = now.map((p) => {
+        const row = pinRow(p.sessionId)
+        return row ? pinOf(row, p.sessionId, p) : p
+      })
+      return JSON.stringify(next) === JSON.stringify(now) ? now : next
+    }).catch(() => {})
+  }
+  /** 이어 연 탭이 아직 있는지 본다: 줄이 생겼거나 탭이 닫혔으면 '열림' 표시를 거둔다 */
+  const checkOpenedPins = async (): Promise<void> => {
+    for (const [sessionId, { terminalId }] of [...openedPins]) {
+      const pin = pins.find((p) => p.sessionId === sessionId)
+      if (!pin?.workspaceId || rows.has(terminalId) || pinRow(sessionId)) {
+        openedPins.delete(sessionId)
+        continue
+      }
+      try {
+        const res = await orca.host.call('terminal.list', { workspaceId: pin.workspaceId })
+        if (!res.truncated && !res.terminals.some((x) => x.id === terminalId)) openedPins.delete(sessionId)
+      } catch {} // 확인하지 못했다: 다음 다시 읽기 때 또 본다
+    }
   }
 
   /** 보관·알림 값을 바꾼다. 보관 기간(일, 정수)은 0 이하면 계속 보관 */
@@ -518,6 +622,8 @@ export default function activate(orca: OrcaWorkerApi): void {
     for (const [k, v] of paneAlias) if (v === key) paneAlias.delete(k)
     for (const [k, v] of sessionAlias) if (v === key) sessionAlias.delete(k)
     lastSession.delete(key)
+    sessionAt.delete(key)
+    sessionUnsure.delete(key)
     chatPanes.delete(key)
   }
 
@@ -581,7 +687,9 @@ export default function activate(orca: OrcaWorkerApi): void {
           pendingClosed.push(g) // 터미널이 아직 있다: 닫히는 중일 수 있어 다음 sync 에서 다시 본다
           continue
         }
-        closed = addClosed(closed, { ...entry, closedAt: Date.now() })
+        // 책갈피를 꽂은 것은 칸에 보이지 않는다 → 보이는 것이 줄지 않게 그만큼 더 둔다
+        const pinned = new Set(pins.map((p) => p.sessionId))
+        closed = addClosed(closed, { ...entry, closedAt: Date.now() }, CLOSED_MAX + [entry, ...closed].filter((c) => pinned.has(c.sessionId)).length)
         changed = true
       }
     }
@@ -1173,6 +1281,7 @@ export default function activate(orca: OrcaWorkerApi): void {
         : await orca.host.call('workspace.list')
       workspaces = res.workspaces
       allWorkspaces = !(res as { truncated?: boolean }).truncated
+      listedAll = allWorkspaces
     } catch (e) {
       logError(`workspace.list 실패: ${(e as Error).message}`)
       return
@@ -1232,8 +1341,12 @@ export default function activate(orca: OrcaWorkerApi): void {
         seen.add(key)
         if (a.sessionId) {
           sessionAlias.set(a.sessionId, key)
-          lastSession.set(key, a.sessionId)
+          knowSession(key, a.sessionId, a.stateStartedAt)
           dropClosed(a.sessionId) // 닫힌 줄 칸에 있던 세션이 다시 돈다 (깨운 워크스페이스, 다른 곳에서 이어 엶)
+        } else if (a.agent && rows.get(key)?.agent && rows.get(key)?.agent !== a.agent) {
+          lastSession.delete(key) // 같은 탭에서 다른 에이전트를 띄웠다: 앞 에이전트의 세션이 아니다
+        } else if (a.stateStartedAt > (sessionAt.get(key) ?? Infinity)) {
+          sessionUnsure.add(key)
         }
         // 확인함·× 표시를 목록이 알려 준 상태에 맞춘다.
         // 이벤트로 먼저 알게 된 상태와 목록이 다르면(목록이 더 옛 것일 수 있다) 다음 바퀴로 미룬다
@@ -1333,8 +1446,10 @@ export default function activate(orca: OrcaWorkerApi): void {
     savePanes(complete)
     // 빠진 터미널 줄 가운데 터미널까지 닫힌 것을 칸에 넣는다 (Orca 에 터미널 목록을 묻는다. 빠진 줄이 없으면 묻지 않는다)
     if (gone.length || pendingClosed.length) await recordClosed(gone)
+    if (openedPins.size) await checkOpenedPins()
     if (stopped) return
     saveClosed()
+    refreshPins()
     publish()
     watchFront()
   }
@@ -1391,9 +1506,13 @@ export default function activate(orca: OrcaWorkerApi): void {
       for (const [k, p] of saved) if (!chatPanes.has(k)) chatPanes.set(k, p) // 이번 실행의 이벤트로 알게 된 것이 더 새롭다
     },
     [CLOSED]: (v) => {
-      const saved = parseClosed(v)
+      const max = CLOSED_MAX + MAX_PINS // 책갈피를 꽂은 것은 칸의 개수에 치지 않는다 (recordClosed). 보일 개수는 snapshot 이 맞춘다
+      const saved = parseClosed(v, max)
       lastClosed = JSON.stringify(saved)
-      closed = parseClosed([...closed, ...saved]) // 이번 실행에서 닫은 것과 합친다 (최근 순, 같은 세션은 나중 것, 개수 제한)
+      closed = parseClosed([...closed, ...saved], max) // 이번 실행에서 닫은 것과 합친다 (최근 순, 같은 세션은 나중 것, 개수 제한)
+    },
+    [PINS_KEY]: (v) => {
+      pins = parsePins(v)
     }
   }
   /** 못 읽으면 unloaded 에 남는다 (저장하지 않고, 다음 다시 읽기 때 다시 읽는다) */
@@ -1506,7 +1625,7 @@ export default function activate(orca: OrcaWorkerApi): void {
       e.paneKey
     if (e.sessionId) {
       sessionAlias.set(e.sessionId, key)
-      lastSession.set(key, e.sessionId)
+      knowSession(key, e.sessionId, e.receivedAt)
       if (dropClosed(e.sessionId)) publish() // 닫힌 줄 칸에 있던 세션이 다시 돈다 (아래에서 일찍 끝나는 경우에도 패널에 보낸다)
     }
     // 터미널 id 없이 온 이벤트(채팅)로만 행 key 와 Orca 의 paneKey 를 정확히 이을 수 있다 → 채팅 탭 이름을 찾을 때 쓴다
@@ -1702,7 +1821,7 @@ export default function activate(orca: OrcaWorkerApi): void {
   orca.panels.handle('session.hide', async ({ key }) => {
     if (!ready) await settled()
     const row = rows.get(key)
-    if (row && row.state === 'done') {
+    if (row && row.state === 'done' && !pinKeys().has(key)) {
       mark(hidden, row)
       saveHidden()
       publish(0)
@@ -1724,25 +1843,103 @@ export default function activate(orca: OrcaWorkerApi): void {
     if (!ready) await settled()
     const c = closed.find((x) => x.sessionId === sessionId)
     if (!c || !closedOn()) return { ok: false }
+    if ((await resume(c.workspaceId, c.agent, sessionId)) === null) return { ok: false }
+    dropClosed(sessionId)
+    syncSoon() // 새 탭의 줄을 바로 읽는다
+    publish(0)
+    return { ok: true }
+  }
+  /** 대화를 새 탭에서 이어 열고(이미 열려 있으면 그 탭) 그 탭으로 간다. 열린 터미널 id, 못 열었으면 null */
+  const resume = async (workspaceId: string, agentId: string, sessionId: string): Promise<string | null> => {
     let terminalId: string
     try {
-      const agent = c.agent as HostParams<'agent.resume'>['agent'] // RESUMABLE 에 든 것만 칸에 들어온다
-      terminalId = (await orca.host.call('agent.resume', { workspaceId: c.workspaceId, agent, sessionId })).terminalId
+      const agent = agentId as HostParams<'agent.resume'>['agent'] // RESUMABLE 에 든 것만 온다
+      terminalId = (await orca.host.call('agent.resume', { workspaceId, agent, sessionId })).terminalId
     } catch (e) {
       logError(`다시 열기 실패: ${(e as { code?: string }).code ?? 'error'}`)
-      return { ok: false }
+      return null
     }
     // 새로(또는 이미) 연 탭으로 간다. 못 가면 워크스페이스라도 연다
     let focused = false
     try {
       focused = (await orca.host.call('terminal.focus', { terminalId })).focused
     } catch {}
-    if (!focused) await orca.host.call('workspace.open', { workspaceId: c.workspaceId }).catch(() => {})
+    if (!focused) await orca.host.call('workspace.open', { workspaceId }).catch(() => {})
     layoutNow()
-    dropClosed(sessionId)
-    syncSoon() // 새 탭의 줄을 바로 읽는다
+    return terminalId
+  }
+
+  orca.panels.handle('pins.set', async ({ sessionId, on, at, key }) => {
+    if (!ready) await settled()
+    let refused: 'full' | 'gone' | null = null
+    let dropped: Pin | undefined
+    try {
+      await changePins((now) => {
+        if (!on) {
+          dropped = now.find((p) => p.sessionId === sessionId)
+          return removePin(now, sessionId)
+        }
+        if (now.some((p) => p.sessionId === sessionId)) return now
+        if (key !== undefined && rows.has(key) && sessionOf(key) === sessionId) pinRows.set(sessionId, key)
+        const row = pinRow(sessionId)
+        const pin = row ? pinOf(row, sessionId) : removedPins.get(sessionId)
+        refused = !pin ? 'gone' : now.length >= MAX_PINS ? 'full' : null
+        return pin && !refused ? addPin(now, pin, at) : now
+      })
+    } catch (e) {
+      logError(`책갈피 저장 실패: ${(e as { code?: string }).code ?? 'error'}`)
+      return { ok: false as const, reason: 'storage' as const }
+    }
+    if (refused) return { ok: false as const, reason: refused }
+    if (dropped) removedPins.set(sessionId, dropped)
+    if (on) removedPins.delete(sessionId)
     publish(0)
-    return { ok: true }
+    return { ok: true as const }
+  })
+  orca.panels.handle('pins.open', ({ sessionId }) => {
+    const running = reopenRuns.get(sessionId)
+    if (running) return running
+    const run = openPin(sessionId).finally(() => reopenRuns.delete(sessionId))
+    reopenRuns.set(sessionId, run)
+    return run
+  })
+  const openPin = async (sessionId: string): Promise<{ ok: boolean }> => {
+    if (!ready) await settled()
+    const pin = pins.find((p) => p.sessionId === sessionId)
+    if (!pin) return { ok: false }
+    const row = pinRow(sessionId)
+    if (row) return { ok: await openRow(row) } // 누르는 사이 다시 나타났다
+    const { workspaceId } = pin
+    if (!workspaceId) return { ok: false }
+    // 방금 이어 연 탭이면 그 탭으로만 간다. 한참 지나도 줄이 없으면 에이전트가 뜨지 못하고 셸만 남았을 수 있다 → 아래에서 다시 이어 연다
+    // (그 대화가 이미 돌고 있으면 agent.resume 이 그 탭을 돌려준다)
+    const opened = openedPins.get(sessionId)
+    if (opened && Date.now() - opened.at < OPENED_WAIT_MS) {
+      try {
+        const { focused } = await orca.host.call('terminal.focus', { terminalId: opened.terminalId })
+        if (!focused) await orca.host.call('workspace.open', { workspaceId })
+        layoutNow()
+        return { ok: true }
+      } catch {
+        openedPins.delete(sessionId) // 그 탭이 없어졌다 → 아래에서 다시 이어 연다
+      }
+    }
+    if (canResume(pin)) {
+      const terminalId = await resume(workspaceId, pin.agent as string, sessionId)
+      if (terminalId === null) return { ok: false }
+      openedPins.set(sessionId, { terminalId, at: Date.now() })
+      dropClosed(sessionId)
+      syncSoon()
+      publish(0)
+      return { ok: true }
+    }
+    try {
+      await orca.host.call('workspace.open', { workspaceId })
+      return { ok: true }
+    } catch (e) {
+      logError(`열기 실패: ${(e as { code?: string }).code ?? 'error'}`)
+      return { ok: false }
+    }
   }
   /** 보관·알림 설정. 시작할 때 읽고 옮기는 것(boot)과 진행 중인 저장만 기다린다 (목록 읽기는 기다리지 않는다).
    *  저장해 둔 값을 아직 못 읽었으면 다시 읽어 보고, 또 못 읽으면 실패를 돌려준다 (기본값을 저장된 값처럼 내주지 않는다) */

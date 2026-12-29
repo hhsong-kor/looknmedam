@@ -2,6 +2,7 @@
 import { type Art } from './characters'
 import type { Closed } from './closed'
 import { t, type Lang } from './i18n'
+import type { PinOpen, PinView } from './pins'
 import { categoryOf, cut, DEFAULT_ORDER, displayTitle, isBackground, matches, placeOf, type Category, type Counts, type Kind, type Row } from './sessions'
 
 export function esc(text: string): string {
@@ -57,7 +58,57 @@ export function subHtml(row: Row, now: number, lang: Lang, inFolder?: string): s
 export const EYE = '<svg viewBox="0 0 16 16" width="13" height="13" aria-hidden="true"><path d="M1.4 8s2.4-4.6 6.6-4.6S14.6 8 14.6 8s-2.4 4.6-6.6 4.6S1.4 8 1.4 8z" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"/><circle cx="8" cy="8" r="2.1" fill="currentColor"/></svg>'
 
 /** 칩의 캐릭터 자리. 내 그림(<img>)이면 상태 표시(badge)를 단다. 설정 화면의 크기 미리보기도 쓴다 (#13) */
-export const artHtml = (picture: string): string => `<span class="art${picture.startsWith('<img') ? ' badge' : ''}">${picture}</span>`
+export const artHtml = (picture: string, over = ''): string => `<span class="art${isOwn(picture) ? ' badge' : ''}">${picture}${over}</span>`
+/** 직접 넣은 그림인가 (담이는 SVG) */
+const isOwn = (picture: string): boolean => picture.startsWith('<img')
+
+/** 리본 그림. 색(그라데이션)은 패널에 한 번만 두고 (shellHtml 의 BOW_COLORS) 모두가 같은 것을 가리킨다 */
+const BOW =
+  '<svg viewBox="0 0 28 18" aria-hidden="true"><path d="M14 9.6C10.8 4.2 5.2.9 2.7 2.3.6 3.5.7 13.6 2.8 15.3 5 17 10.9 14.6 14 9.6z" fill="url(#bowL)"/><path d="M14 9.6C17.2 4.2 22.8.9 25.3 2.3c2.1 1.2 2 11.3-.1 13C23 17 17.1 14.6 14 9.6z" fill="url(#bowR)"/>' +
+  '<path d="M12 9.6C9 8 6.5 7.6 4.6 8.3M12 10.3C9.4 10.7 7.4 11.5 6 12.7M16 9.6c3-1.6 5.5-2 7.4-1.3M16 10.3c2.6.4 4.6 1.2 6 2.4" fill="none" stroke="#B8295F" stroke-opacity=".45" stroke-width=".9" stroke-linecap="round"/><rect x="11.3" y="6.3" width="5.4" height="6.7" rx="2.3" fill="url(#bowK)"/></svg>'
+const shade = (id: string, to: string, stops: string) => `<linearGradient id="${id}" ${to}>${stops}</linearGradient>`
+const LOOP = '<stop offset="0" stop-color="#E8578A"/><stop offset=".55" stop-color="#FF8FB1"/><stop offset="1" stop-color="#F0709B"/>'
+const BOW_COLORS =
+  '<svg width="0" height="0" style="position:absolute" aria-hidden="true"><defs>' +
+  shade('bowL', 'x1="1" y1="0" x2="0" y2="1"', LOOP) + shade('bowR', 'x1="0" y1="0" x2="1" y2="1"', LOOP) +
+  shade('bowK', 'x1="0" y1="0" x2="0" y2="1"', '<stop offset="0" stop-color="#FF9DBB"/><stop offset="1" stop-color="#D9487C"/>') + '</defs></svg>'
+
+/** 책갈피 리본: 표시이자 누르는 곳이다 (src/pins.ts). 캐릭터 그림 위에 겹쳐 그리고 그림은 바꾸지 않는다.
+ *  꽂지 않았으면 커서를 올리거나 초점이 왔을 때만 흐리게 보인다 (패널 CSS 의 .rb). own: 직접 넣은 동그란 그림 → 왼쪽 위 가장자리에 단다 */
+function ribbonHtml(sessionId: string, title: string, on: boolean, own: boolean, lang: Lang): string {
+  const m = t(lang)
+  return `<button class="rb${own ? ' own' : ''}${on ? ' on' : ''}" type="button" data-pin="${esc(sessionId)}" aria-pressed="${on}" aria-label="${esc(m.markName(title))}" title="${esc(on ? m.markOff : m.markOn)}"><i>${BOW}</i></button>`
+}
+
+/** 책갈피 한 줄 (40px): 얼굴 · 이름 · 프로젝트 · 상태. 얼굴 위에 리본.
+ *  row: 지금 그 세션의 줄. 없으면(탭이 닫힘) 누르면 되는 일(PinView.open)을 상태 자리에 적는다.
+ *  승인·멈춤인 세션은 여기 오지 않는다: 내 차례의 칩으로만 보인다 (groups.ts 의 listEntries) */
+export function markHtml(pin: PinView, row: Row | undefined, now: number, art: Art, lang: Lang, opening: boolean): string {
+  const m = t(lang)
+  const title = displayTitle(row ?? pin, lang)
+  const name = `<span class="mkn">${esc(cut(title, 60))}</span>`
+  const cat = row ? categoryOf(row) : 'idle'
+  const bg = !!row && isBackground(row)
+  const picture = art[bg ? 'idle' : cat]
+  const ribbon = ribbonHtml(pin.sessionId, title, true, isOwn(picture), lang)
+  const id = esc(pin.sessionId)
+  const workspace = (row ?? pin).workspaceName || m.currentWorkspace
+  const project = (row ?? pin).project?.trim() || workspace
+  const place = placeOf({ workspaceName: workspace, project }, workspace)
+  const face = `${artHtml(picture)}${name}<span class="mkp">${esc(project)}</span>`
+  if (!row) {
+    const todo: Record<PinOpen, string> = { resume: m.markResume, workspace: m.markWorkspace, opened: m.markOpened, checking: m.markChecking, none: m.markNone }
+    const open = pin.open ?? 'checking'
+    const label = opening ? m.reopening : todo[open]
+    return `<div class="mk shut st-idle" data-mark="${id}"><button class="mkb" type="button" data-again="${id}" title="${esc(`${title}\n${place} · ${label}`)}"${opening ? ' disabled' : ''}>${face}` +
+      `${open === 'opened' ? '' : `<span class="sr">${esc(m.markNotOpen)}</span>`}<span class="mks${open === 'checking' || open === 'none' ? '' : ' again'}">${esc(label)}</span></button>${ribbon}</div>`
+  }
+  const when = ago(row.since, now, lang)
+  const label = bg ? m.background(row.background as number) : cat === 'idle' ? when : m.state[cat]
+  const viewing = row.here ? `<span class="sr">${esc(row.behind ? m.viewingOther : m.viewing)}</span>` : ''
+  return `<div class="mk st-${bg ? 'bg' : cat}" data-mark="${id}"><button class="mkb" type="button" data-open="${esc(row.key)}" title="${esc(`${title}\n${place} · ${bg ? label : m.state[cat]} · ${when}\n${row.chat ? m.openWorkspace : m.openTerminal}`)}">` +
+    `${face}${viewing}<span class="mks">${esc(label)}</span></button>${ribbon}</div>`
+}
 
 export function chipHtml(row: Row, now: number, art: Art, lang: Lang, inFolder?: string): string {
   const m = t(lang)
@@ -79,13 +130,14 @@ export function chipHtml(row: Row, now: number, art: Art, lang: Lang, inFolder?:
   const finished = cat === 'done' || cat === 'stopped'
   const actions =
     (finished ? `<button class="ok" data-dismiss="${key}" type="button" title="${esc(m.markSeen)}">✓</button>` : '') +
-    (finished || cat === 'idle' ? `<button class="rm" data-hide="${key}" type="button" title="${esc(m.remove)}">×</button>` : '')
+    // 책갈피를 꽂은 세션은 지우지 못하게 한다 (리본을 빼면 다시 나온다)
+    ((finished || cat === 'idle') && !row.pinned ? `<button class="rm" data-hide="${key}" type="button" title="${esc(m.remove)}">×</button>` : '')
   const preview = cat === 'waiting' && row.preview?.length
     ? `<span class="pv">${row.preview.map((l) => `<span>${esc(cut(l, 80))}</span>`).join('')}</span>`
     : ''
   return (
     `<div class="chip st-${look}${row.here ? ' here' : ''}${behind ? ' behind' : ''}" data-open="${key}" role="button" tabindex="0" title="${tip}">` +
-    artHtml(picture) +
+    artHtml(picture, row.sessionId === undefined ? '' : ribbonHtml(row.sessionId, title, !!row.pinned, isOwn(picture), lang)) +
     `<span class="body"><span class="line">${row.here && !behind ? `<span class="eye" aria-hidden="true">${EYE}</span>` : ''}<span class="name">${esc(cut(title, 40))}</span></span>` +
     subHtml(row, now, lang, inFolder) +
     preview +
@@ -173,7 +225,9 @@ export function shellHtml(lang: Lang): string {
     `</div>` +
     `<div id="set" role="region" aria-labelledby="setT"></div><div id="upd" role="status"></div><div id="tabs"></div><div id="err"></div>` +
     `<div id="list"><div class="empty">${esc(m.loading)}</div></div><div id="closed"></div>` +
-    `<input id="file" type="file" accept="image/png,image/jpeg,image/gif,image/webp,image/svg+xml" hidden>`
+    `<input id="file" type="file" accept="image/png,image/jpeg,image/gif,image/webp,image/svg+xml" hidden>` +
+    // 책갈피를 꽂거나 뺀 뒤의 짧은 안내 (글자와 되돌리기는 panel.ts 의 say 가 넣는다)
+    `<div id="say" role="status"></div>${BOW_COLORS}`
   )
 }
 

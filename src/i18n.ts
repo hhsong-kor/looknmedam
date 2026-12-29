@@ -149,6 +149,35 @@ type Messages = {
   layoutTitle: string
   layoutHint: string
   layout: { groups: string; flat: string }
+  /** 책갈피 칸의 제목 (src/pins.ts) */
+  marks: string
+  /** 꽂은 것이 없을 때의 쓰는 법 한 줄 */
+  marksHint: string
+  /** 저장해 둔 책갈피를 읽지 못했을 때 (빈 것처럼 보이지 않게) */
+  marksUnread: string
+  /** 리본 버튼의 화면 낭독기 이름. 꽂혔는지는 aria-pressed 가 알린다 */
+  markName: (title: string) => string
+  markOn: string
+  markOff: string
+  /** 꽂거나 뺀 뒤의 짧은 안내와 되돌리기 */
+  marked: string
+  unmarked: string
+  undo: string
+  markFull: (max: number) => string
+  markNoId: string
+  markFailed: string
+  unmarkFailed: string
+  markResume: string
+  markWorkspace: string
+  markOpened: string
+  markChecking: string
+  markNone: string
+  /** 줄이 없는 책갈피 (화면 낭독기용) */
+  markNotOpen: string
+  /** 책갈피에서 열지 못했을 때 */
+  markOpenFailed: string
+  /** '한 목록' 모양에서 책갈피 아래 나머지 세션의 제목 */
+  others: string
 }
 
 const join = (parts: (string | false)[]) => parts.filter(Boolean).join(' · ')
@@ -258,7 +287,28 @@ export const MESSAGES: Record<Lang, Messages> = {
     unfoldAll: 'Expand all',
     layoutTitle: 'List layout',
     layoutHint: 'By folder keeps approval and stopped sessions on top and folds the rest into one folder per project (per workspace if it has no project).',
-    layout: { groups: 'By folder', flat: 'One list' }
+    layout: { groups: 'By folder', flat: 'One list' },
+    marks: 'Bookmarks',
+    marksHint: 'Point at a session you will come back to and press the bow on Dam’s head.',
+    marksUnread: 'Could not read your bookmarks. Trying again shortly.',
+    markName: (t) => `Bookmark: ${t}`,
+    markOn: 'Bookmark this session (B)',
+    markOff: 'Remove the bookmark (B)',
+    marked: 'Bookmarked',
+    unmarked: 'Bookmark removed',
+    undo: 'Undo',
+    markFull: (n) => `You can keep up to ${n} bookmarks. Remove one first.`,
+    markNoId: 'Orca has not given this session an id yet, so it cannot be bookmarked.',
+    markFailed: 'Could not save the bookmark. Try again.',
+    unmarkFailed: 'Could not remove the bookmark. Try again.',
+    markResume: 'Resume',
+    markWorkspace: 'Open workspace',
+    markOpened: 'Opened',
+    markChecking: 'Checking…',
+    markNone: 'Can’t open now',
+    markNotOpen: 'not open',
+    markOpenFailed: 'Could not open it',
+    others: 'Other sessions'
   },
   ko: {
     tab: { all: '전체', waiting: '승인', stopped: '멈춤', done: '완료', working: '작업', idle: '확인함' },
@@ -365,7 +415,28 @@ export const MESSAGES: Record<Lang, Messages> = {
     unfoldAll: '모두 펼치기',
     layoutTitle: '목록 모양',
     layoutHint: '폴더로 묶으면 승인·멈춤은 맨 위에 펼쳐 두고 나머지는 프로젝트마다 폴더 하나에 접어 둬요. 프로젝트가 없으면 워크스페이스마다 묶어요.',
-    layout: { groups: '폴더로 묶기', flat: '한 목록' }
+    layout: { groups: '폴더로 묶기', flat: '한 목록' },
+    marks: '책갈피',
+    marksHint: '다시 찾아올 세션에 커서를 올리고 담이 머리의 리본을 누르세요.',
+    marksUnread: '책갈피를 읽지 못했어요. 잠시 뒤 다시 읽어요.',
+    markName: (t) => `책갈피: ${t}`,
+    markOn: '책갈피 꽂기 (B)',
+    markOff: '책갈피 빼기 (B)',
+    marked: '책갈피를 꽂았어요',
+    unmarked: '책갈피를 뺐어요',
+    undo: '되돌리기',
+    markFull: (n) => `책갈피는 ${n}개까지 꽂을 수 있어요. 먼저 하나를 빼 주세요.`,
+    markNoId: 'Orca가 이 세션의 id를 아직 알려 주지 않아 책갈피를 꽂을 수 없어요.',
+    markFailed: '책갈피를 저장하지 못했어요. 다시 시도해 주세요.',
+    unmarkFailed: '책갈피를 빼지 못했어요. 다시 시도해 주세요.',
+    markResume: '이어 열기',
+    markWorkspace: '워크스페이스 열기',
+    markOpened: '열림',
+    markChecking: '확인 중…',
+    markNone: '지금 열 수 없음',
+    markNotOpen: '열려 있지 않음',
+    markOpenFailed: '열지 못했어요',
+    others: '그 밖의 세션'
   },
   zh: {
     tab: { all: '全部', waiting: '待批准', stopped: '已停止', done: '已完成', working: '进行中', idle: '已查看' },
@@ -471,7 +542,28 @@ export const MESSAGES: Record<Lang, Messages> = {
     unfoldAll: '全部展开',
     layoutTitle: '列表样式',
     layoutHint: '按文件夹分组时，待批准和已停止的会话始终显示在最上方，其余会话按项目折叠，每个项目一个文件夹（没有项目时按工作区）。',
-    layout: { groups: '按文件夹分组', flat: '单一列表' }
+    layout: { groups: '按文件夹分组', flat: '单一列表' },
+    marks: '书签',
+    marksHint: '将鼠标移到想再回来的会话上，点击 Dam 头上的蝴蝶结。',
+    marksUnread: '无法读取书签，稍后会自动重试。',
+    markName: (t) => `书签：${t}`,
+    markOn: '添加书签 (B)',
+    markOff: '移除书签 (B)',
+    marked: '已添加书签',
+    unmarked: '已移除书签',
+    undo: '撤销',
+    markFull: (n) => `最多可添加 ${n} 个书签。请先移除一个。`,
+    markNoId: 'Orca 尚未提供此会话的 id，因此无法添加书签。',
+    markFailed: '无法保存书签，请重试。',
+    unmarkFailed: '无法移除书签，请重试。',
+    markResume: '继续对话',
+    markWorkspace: '打开工作区',
+    markOpened: '已打开',
+    markChecking: '正在确认…',
+    markNone: '暂时无法打开',
+    markNotOpen: '未打开',
+    markOpenFailed: '无法打开',
+    others: '其他会话'
   },
   ja: {
     tab: { all: 'すべて', waiting: '承認', stopped: '停止', done: '完了', working: '作業中', idle: '確認済み' },
@@ -577,7 +669,28 @@ export const MESSAGES: Record<Lang, Messages> = {
     unfoldAll: 'すべて展開',
     layoutTitle: 'リストの表示',
     layoutHint: 'フォルダーでまとめると、承認と停止は常に一番上に表示し、残りはプロジェクトごとに 1 つのフォルダーに折りたたみます（プロジェクトがなければワークスペースごと）。',
-    layout: { groups: 'フォルダーでまとめる', flat: '1 つのリスト' }
+    layout: { groups: 'フォルダーでまとめる', flat: '1 つのリスト' },
+    marks: 'ブックマーク',
+    marksHint: 'また戻ってくるセッションにカーソルを合わせ、Dam の頭のリボンを押してください。',
+    marksUnread: 'ブックマークを読み込めません。しばらくして読み直します。',
+    markName: (t) => `ブックマーク: ${t}`,
+    markOn: 'ブックマークする (B)',
+    markOff: 'ブックマークを外す (B)',
+    marked: 'ブックマークしました',
+    unmarked: 'ブックマークを外しました',
+    undo: '元に戻す',
+    markFull: (n) => `ブックマークは ${n}件までです。先に 1 件外してください。`,
+    markNoId: 'Orca がこのセッションの id をまだ渡していないため、ブックマークできません。',
+    markFailed: 'ブックマークを保存できませんでした。もう一度試してください。',
+    unmarkFailed: 'ブックマークを外せませんでした。もう一度試してください。',
+    markResume: '続きを開く',
+    markWorkspace: 'ワークスペースを開く',
+    markOpened: '開いています',
+    markChecking: '確認中…',
+    markNone: 'いまは開けません',
+    markNotOpen: '開いていません',
+    markOpenFailed: '開けませんでした',
+    others: 'その他のセッション'
   }
 }
 

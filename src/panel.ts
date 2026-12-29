@@ -9,6 +9,7 @@ import { artOf, containSize, coverCrop, folderArtOf, keepsGif, keepsWhole, DEFAU
 import { fileSizeText, gifDataUrl, isGif, movingWebp, parseGif, type Gif } from './gif'
 import { anyOpen, fitCounts, FOLDS_KEY, focusTargets, foldMemory, groupRows, latestRead, LAYOUT_KEY, listEntries, movedHeads, nameFits, parseFolds, parseLayout, patchList, retryRead, settledWithin, SHAPE_CLASSES, tipAbove, type Drawn, type Entry, type Folds, type ListLayout } from './groups'
 import { langOf, t } from './i18n'
+import { isPinKey, markRows, MAX_PINS, pinnedKeys, pinOf, withChanges, type PinChange, type PinView } from './pins'
 import { ISSUE_NEW_URL, issueUrl, osOf, REPO_URL } from './report'
 import { CATEGORIES, countByCategory, DEFAULT_ORDER, moveKind, ORDER_KEY, parseOrder, sortRows, type Category, type Counts, type Kind, type Row } from './sessions'
 import { releaseUrl, updateHtml } from './update'
@@ -72,10 +73,9 @@ body { padding:10px; box-sizing:border-box; user-select:none; }
 .chip.here:not(.behind).st-idle:not(.opening) { opacity:1; }
 .chip.opening { opacity:.6; transform:scale(.98); } .chip:focus-visible { outline:2px solid var(--orca-ring, #4263EB); outline-offset:1px; }
 /* 캐릭터 크기는 ⚙ 에서 고른다 (--art, 내 그림의 상태 표시는 --badge·--badge-font). 기본은 28px */
-.art { flex:none; width:var(--art, 28px); height:var(--art, 28px); align-self:flex-start; margin-top:max(2px, (32px - var(--art, 28px)) / 2); } .art svg { width:100%; height:100%; display:block; }
+.art { flex:none; width:var(--art, 28px); height:var(--art, 28px); align-self:flex-start; margin-top:max(2px, (32px - var(--art, 28px)) / 2); position:relative; } .art > svg { width:100%; height:100%; display:block; }
 /* 내 캐릭터: 동그랗게 자른 그림 + 오른쪽 아래 상태 표시 (그림만으로는 상태를 모르니) */
-.art img, .pic img { width:100%; height:100%; display:block; border-radius:50%; object-fit:cover; }
-.art.badge { position:relative; }
+.art > img, .pic img { width:100%; height:100%; display:block; border-radius:50%; object-fit:cover; }
 .art.badge::after { position:absolute; right:-3px; bottom:-3px; width:var(--badge, 12px); height:var(--badge, 12px); border-radius:50%; color:#fff; text-align:center;
   font:700 var(--badge-font, 8px)/var(--badge, 12px) -apple-system, sans-serif; box-shadow:0 0 0 1.5px var(--chip); content:''; }
 .st-waiting .art.badge::after { content:'!'; background:var(--wait); }
@@ -87,7 +87,7 @@ body { padding:10px; box-sizing:border-box; user-select:none; }
 #set.open { display:block; }
 /* ⚙ 를 누르면 패널 전체가 설정 화면이 된다: 맨 위 바·탭·목록을 숨기고, 설정은 카드 없이 패널 바탕 위에 바로 그린다.
    #err 는 글자를 띄울 때 style 로 display 를 바꾸므로 !important 로 숨긴다 */
-body.set-open #bar, body.set-open #upd, body.set-open #tabs, body.set-open #err, body.set-open #list, body.set-open #closed { display:none !important; }
+body.set-open #bar, body.set-open #upd, body.set-open #tabs, body.set-open #err, body.set-open #list, body.set-open #closed, body.set-open #say { display:none !important; }
 body.set-open #set { margin:0; padding:0; border:0; border-radius:0; background:none; color:inherit; }
 .set-head { display:flex; align-items:center; gap:6px; font-size:13px; font-weight:700; }
 #set h4 { margin:12px 0 0; font-size:12px; }
@@ -205,6 +205,39 @@ html.dark #set .vsw { background:var(--sw-d); box-shadow:inset 0 0 0 1px rgba(25
   color:var(--muted); background:var(--chip); box-shadow:0 0 0 1px var(--ok-bg); cursor:pointer; font-size:12px; opacity:0; } .chip:hover .rm, .rm:focus-visible { opacity:1; }
 .rm:hover { background:var(--ok-bg); color:var(--chip-fg); }
 @media (hover: none) { .rm { opacity:1; } }
+/* 책갈피 리본 (src/pins.ts): 캐릭터 그림 위에 겹치는 버튼. 크기는 캐릭터에 비례하고(--bw), 누르는 곳은 늘 24px 이상이다.
+   자리(--bx·--by)는 그림 너비에 대한 리본 가운데의 위치: 담이는 머리 왼쪽, 직접 넣은 동그란 그림은 왼쪽 위 가장자리 (오른쪽 아래의 상태 표시와 반대쪽).
+   꽂지 않은 리본은 칩에 커서나 키보드 초점이 왔을 때만 흐리게 보이고, 커서가 없는 터치 환경에서는 늘 흐리게 보인다 */
+.rb { all:unset; --bw:.48; --bx:.27; --by:.42; position:absolute; z-index:1; display:grid; place-items:center; width:max(24px, var(--art, 28px) * var(--bw)); height:max(24px, var(--art, 28px) * var(--bw));
+  left:calc(var(--rx, 0px) + var(--art, 28px) * var(--bx)); top:calc(var(--ry, 0px) + var(--art, 28px) * var(--by)); translate:-50% -50%; cursor:pointer; border-radius:var(--r-in); }
+.rb.own { --bx:.16; --by:.16; }
+.rb i { display:block; width:calc(var(--art, 28px) * var(--bw)); } .rb svg { display:block; width:100%; height:auto; overflow:visible; transform:rotate(-20deg); filter:drop-shadow(0 .5px .5px rgba(0,0,0,.35)); }
+.rb:hover svg { transform:rotate(-20deg) scale(1.15); }
+.rb:focus-visible { outline:2px solid var(--orca-ring, #4263EB); outline-offset:-2px; }
+.rb:not(.on) { opacity:0; } .chip:hover .rb:not(.on), .chip:focus-visible .rb:not(.on), .chip:focus-within .rb:not(.on) { opacity:.45; }
+.chip .rb:not(.on):hover, .chip .rb:not(.on):focus-visible { opacity:1; }
+@media (hover: none) { .rb:not(.on) { opacity:.45; } }
+@media (forced-colors: active) { .rb svg { forced-color-adjust:none; } }
+/* 책갈피 칸: 한 세션이 한 줄(40px)이고 줄끼리 붙어 한 덩어리로 보인다 (#list 의 gap 을 되돌린다). 얼굴 크기는 캐릭터 크기 설정과 상관없이 30px 이다 */
+.mk { --art:30px; --badge:13px; --badge-font:9px; --rx:8px; --ry:5px; position:relative; box-sizing:border-box; display:flex; height:40px; opacity:1; animation:none; background:var(--chip); color:var(--chip-fg); border-radius:var(--r) var(--r) 0 0; }
+.mk + .mk { margin-top:-6px; border-radius:0; } .compact .mk + .mk { margin-top:-4px; }
+.mk:not(:has(+ .mk)) { border-bottom-left-radius:var(--r); border-bottom-right-radius:var(--r); }
+.mk + .mk::before { content:''; position:absolute; z-index:1; top:0; left:45px; right:10px; height:1px; background:var(--idle); opacity:.3; pointer-events:none; }
+.mkb { all:unset; box-sizing:border-box; flex:1; min-width:0; display:flex; align-items:center; gap:7px; padding:0 10px 0 8px; cursor:pointer; }
+.mk:has(.mkb:hover:enabled) { background:var(--chip-hover); } .mkb:focus-visible { outline:2px solid var(--orca-ring, #4263EB); outline-offset:-2px; border-radius:var(--r-in); } .mkb:disabled { cursor:default; } .mkb.opening { opacity:.6; }
+.mk .art { align-self:center; margin:0; }
+.mkn { flex:0 1 auto; min-width:4em; font-size:13px; font-weight:600; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+.mkp { flex:0 50 auto; min-width:0; font-size:11px; color:var(--bar-fg); overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+@media (max-width: 320px) { .mkp { display:none; } }
+.mks { flex:none; margin-left:auto; font-size:11.5px; color:var(--bar-fg); }
+.mk.st-done .mks { color:var(--done-fg); font-weight:600; } .mk.st-working .mks { color:var(--work-fg); } .mk .again { color:var(--cl-open-fg); font-weight:600; }
+/* 탭이 닫힌 줄은 얼굴만 흐리게 (글자는 그대로 읽히게). */
+.shut .art > * { opacity:.45; } .shut .mkn { font-weight:400; }
+.mk-hint { padding:9px 12px; border-radius:var(--r); background:var(--chip); font-size:11.5px; line-height:1.45; color:var(--bar-fg); }
+/* 꽂거나 뺀 뒤의 짧은 안내 (say): 패널 아래쪽에 떠서 목록을 밀지 않는다 */
+#say { position:fixed; z-index:3; left:10px; right:10px; bottom:10px; display:flex; align-items:center; gap:10px; padding:8px 12px; border-radius:var(--r); background:var(--chip-fg); color:var(--orca-background); font-size:12px; box-shadow:0 2px 10px rgba(0,0,0,.25); }
+#say:empty { display:none; } #say span { flex:1; min-width:0; }
+#say button { all:unset; flex:none; padding:4px 6px; margin:-4px -6px; border-radius:var(--r-in); font-weight:700; text-decoration:underline; text-underline-offset:2px; cursor:pointer; } #say button:focus-visible { outline:2px solid currentColor; }
 .empty { padding:18px 8px; text-align:center; color:var(--orca-muted-foreground, #868e96); line-height:1.6; }
 /* 폴더로 묶은 목록 (src/groups.ts): 칸 제목, 묶음 머리 줄(버튼), 들여 쓴 칩. 줄은 모두 #list 의 바로 아래 자식이다 */
 .sec { position:relative; display:flex; align-items:center; gap:6px; padding:4px 4px 0; font-size:11px; color:var(--muted); white-space:nowrap; }
@@ -332,6 +365,16 @@ const RETRY_MS = 3_000
 const EMPTY: Counts = { all: 0, waiting: 0, stopped: 0, done: 0, working: 0, idle: 0 }
 
 let rows: Row[] = []
+/** 책갈피 (꽂은 순서). 못 읽었으면 null, 쓸 수 없는 Orca 면 undefined. 워커가 준 것(serverPins)에 답을 기다리는 변경(pinChanges)을 얹은 것이다 */
+let pins: readonly PinView[] | null | undefined
+let serverPins: readonly PinView[] | null | undefined
+const pinChanges = new Map<string, PinChange>()
+/** 지금 이어 여는 책갈피의 세션 */
+let openingPin: string | null = null
+const usePins = (): void => {
+  pins = serverPins && withChanges(serverPins, pinChanges)
+  rows = markRows(rows, pins)
+}
 /** 사용자가 올린 그림 (없으면 담이) */
 let custom: CustomArt | null = null
 let art: Art = DAM
@@ -545,7 +588,9 @@ const focusTab = (): void => ($('tabs').querySelector<HTMLElement>('[data-filter
 function render(): void {
   // 다시 그려도 키보드로 고른 칩·탭에 포커스가 남게
   const active = document.activeElement as HTMLElement | null
-  const chipFocus = active && focusTargets(active.dataset, [...rows, ...rowsShown], [...listShown.keys()].filter((k) => k.startsWith('head:')).map((k) => k.slice(5)), filter)
+  // 닫혀 있던 책갈피의 줄에 초점이 있는데 그 세션이 다시 나타났으면 그 세션의 줄이나 칩으로
+  const again = active?.dataset.again === undefined ? undefined : rows.find((r) => r.sessionId === active.dataset.again)
+  const chipFocus = active && focusTargets(again ? { open: again.key } : active.dataset, [...rows, ...rowsShown], [...listShown.keys()].filter((k) => k.startsWith('head:')).map((k) => k.slice(5)), filter)
   const focusSel = chipFocus
     ? null
     : active?.dataset.filter !== undefined
@@ -572,13 +617,15 @@ function render(): void {
                   ? `[data-toggle="${CSS.escape(active.dataset.toggle)}"]`
                   : active?.dataset.reopen !== undefined
                     ? `[data-reopen="${CSS.escape(active.dataset.reopen)}"]`
+                    : active?.dataset.again !== undefined
+                    ? `[data-again="${CSS.escape(active.dataset.again)}"]`
                     : active?.id ? `#${CSS.escape(active.id)}` : null
   const headFocus = active?.dataset.fold
   const [was, has] = [rowsShown, (name: string, value: string) => document.querySelector<HTMLElement>(`[data-${name}="${CSS.escape(value)}"]`)]
   renderChar()
   if (setHtml($('tabs'), tabsHtml(counts, filter, lang, order))) fitTabs() // 같은 작업 안에서 재어 깜빡이지 않는다
   if (loaded && layoutReady) {
-    setList(listEntries(sortRows(rows, order), counts, filter, Date.now(), art, lang, layout, folds, order, folder))
+    setList(listEntries(sortRows(rows, order), counts, filter, Date.now(), art, lang, layout, folds, order, folder, pins, openingPin))
     fitHeads()
   }
   if (loaded) setHtml($('upd'), update ? updateHtml(update, lang) : '')
@@ -614,6 +661,8 @@ function apply(snap: Snapshot): boolean {
   rows = snap.rows
   counts = snap.counts
   closed = snap.closed
+  serverPins = snap.pins
+  usePins()
   update = snap.update && snap.update !== dismissedUpdate ? snap.update : undefined
   // 칸에서 빠진 세션의 '열지 못함' 표시는 버린다
   for (const id of [...reopenFailed]) if (!closed?.some((c) => c.sessionId === id)) reopenFailed.delete(id)
@@ -682,6 +731,121 @@ async function openSession(key: string): Promise<void> {
     void load()
   } finally {
     chip()?.classList.remove('opening')
+  }
+}
+
+// ── 책갈피 (src/pins.ts) ──────────────────────────────────────────────
+let sayTimer: ReturnType<typeof setTimeout> | undefined
+/** 패널 아래쪽의 짧은 안내. undo 가 있으면 되돌리기 버튼을 달고 조금 더 오래 둔다. 커서나 초점이 안내 위에 있는 동안은 지우지 않는다 */
+function say(message: string, undo?: () => void): void {
+  const box = $('say')
+  const line = document.createElement('span')
+  line.textContent = message
+  box.replaceChildren(line)
+  if (undo) {
+    const button = document.createElement('button')
+    button.type = 'button'
+    button.textContent = m.undo
+    button.addEventListener('click', () => {
+      box.replaceChildren()
+      undo()
+    })
+    box.append(button)
+  }
+  clearTimeout(sayTimer)
+  const ms = undo ? 6_000 : 4_000
+  const hide = () => {
+    if (box.matches(':hover, :focus-within')) sayTimer = setTimeout(hide, 1_000)
+    else box.replaceChildren()
+  }
+  sayTimer = setTimeout(hide, ms)
+}
+
+const stillMotion = matchMedia('(prefers-reduced-motion: reduce)')
+/** 목록의 줄마다 지금 높이. 같은 세션은 칩이든 책갈피 줄이든 같은 이름으로 적는다 */
+const spots = (): Map<string, { el: Element; top: number }> =>
+  new Map([...listShown].map(([key, { el }]) => {
+    const open = (el as HTMLElement).dataset.open ?? el.querySelector<HTMLElement>('[data-open]')?.dataset.open
+    return [open === undefined ? key : `row:${open}`, { el, top: el.getBoundingClientRect().top }]
+  }))
+/** 다시 그리면서 자리가 바뀐 줄은 있던 곳에서 새 자리로 미끄러지고, 막 꽂은 리본은 살짝 튕긴다. '동작 줄이기'면 그리기만 한다 */
+function renderMoving(popped: string | null): void {
+  if (stillMotion.matches) return render()
+  const was = spots()
+  render()
+  for (const [name, { el, top }] of spots()) {
+    const from = was.get(name)
+    if (from && Math.abs(from.top - top) > 1) el.animate([{ transform: `translateY(${from.top - top}px)` }, { transform: 'none' }], { duration: 320, easing: 'cubic-bezier(.2,.9,.25,1)' })
+  }
+  if (popped === null) return
+  for (const bow of document.querySelectorAll(`[data-pin="${CSS.escape(popped)}"] i`)) {
+    bow.animate([{ transform: 'scale(.3) rotate(-14deg)' }, { transform: 'scale(1.3) rotate(5deg)' }, { transform: 'none' }], { duration: 420, easing: 'ease-out' })
+  }
+}
+
+/** 책갈피를 꽂거나(pin) 뺀다(null). 화면은 먼저 바꾸고, 저장하지 못하면 되돌리고 알린다 */
+async function changePin(sessionId: string, change: PinChange): Promise<void> {
+  pinChanges.set(sessionId, change)
+  usePins()
+  renderMoving(change.pin ? sessionId : null)
+  const on = !!change.pin
+  const res = await orca.plugin
+    .request('pins.set', { sessionId, on, ...(change.at === undefined ? {} : { at: change.at }), ...(change.pin?.key === undefined ? {} : { key: change.pin.key }) })
+    .catch(() => ({ ok: false as const, reason: 'storage' as const }))
+  // 됐으면 워커가 곧 새 목록을 보낸다. 그 전에 다시 그려도 그대로이게 여기서도 바뀐 것으로 친다
+  if (res.ok && serverPins) serverPins = withChanges(serverPins, new Map([[sessionId, change]]))
+  if (pinChanges.get(sessionId) !== change) return // 그 사이 또 눌렀다: 나중 것의 답을 기다린다
+  pinChanges.delete(sessionId)
+  usePins()
+  if (res.ok) return render()
+  renderMoving(null)
+  say(res.reason === 'full' ? m.markFull(MAX_PINS) : on ? m.markFailed : m.unmarkFailed)
+}
+
+/** 리본을 눌렀거나 B 키를 눌렀다. from: 누른 칩이나 줄 (같은 세션이 두 탭에 있으면 누른 쪽을 꽂는다) */
+function togglePin(sessionId: string, from?: HTMLElement | null): void {
+  if (!pins) return say(m.marksUnread)
+  const at = pins.findIndex((p) => p.sessionId === sessionId)
+  const refocus = () => document.querySelector<HTMLElement>(`[data-pin="${CSS.escape(sessionId)}"]`)?.focus({ preventScroll: true })
+  if (at >= 0) {
+    const pin = pins[at]
+    const line = document.activeElement?.closest<HTMLElement>('.mk')
+    const place = line ? [...document.querySelectorAll('.mk')].indexOf(line) : -1 // 내 차례에 있는 것은 줄이 없어 at 과 다를 수 있다
+    void changePin(sessionId, { pin: null })
+    // 탭이 닫힌 줄은 빼면 갈 곳이 없다 → 초점을 그 자리에 온 줄(없으면 앞줄), 하나도 없으면 켜진 탭에 둔다
+    if (line?.classList.contains('shut')) {
+      const left = document.querySelectorAll<HTMLElement>('.mk .mkb')
+      ;(left[Math.min(place, left.length - 1)] ?? document.querySelector<HTMLElement>(`#tabs [data-filter="${filter}"]`))?.focus({ preventScroll: true })
+    }
+    return say(m.unmarked, () => {
+      void changePin(sessionId, { pin, at })
+      refocus()
+    })
+  }
+  const same = rows.filter((r) => r.sessionId === sessionId)
+  const row = same.find((r) => r.key === from?.dataset.open) ?? same[0]
+  if (!row) return
+  if (pins.length >= MAX_PINS) return say(m.markFull(MAX_PINS))
+  void changePin(sessionId, { pin: { ...pinOf(row, sessionId), key: row.key } })
+  say(m.marked, () => {
+    void changePin(sessionId, { pin: null })
+    refocus()
+  })
+}
+
+/** 줄이 없는 책갈피를 연다 (대화를 이어 열거나 워크스페이스를 연다). 못 열면 알리고 줄은 그대로 둔다 */
+async function openPin(sessionId: string): Promise<void> {
+  if (openingPin) return // 한 번에 하나만
+  openingPin = sessionId
+  render()
+  const { ok } = await orca.plugin.request('pins.open', { sessionId }).catch(() => ({ ok: false }))
+  openingPin = null
+  render()
+  if (ok) return
+  say(m.markOpenFailed)
+  // 여는 동안 버튼이 막혀 키보드 포커스가 빠졌으면 그 줄로 돌려놓는다
+  if (!document.activeElement || document.activeElement === document.body) {
+    document.querySelector<HTMLElement>(`[data-again="${CSS.escape(sessionId)}"]`)?.focus({ preventScroll: true })
   }
 }
 
@@ -881,7 +1045,7 @@ function foldClick(t: HTMLElement): boolean {
     return true
   }
   if (t.id !== 'foldAll') return false
-  const { groups } = groupRows(sortRows(rows, order), folds)
+  const { groups } = groupRows(sortRows(rows, order), folds, pinnedKeys(pins))
   void foldMem.fold(folds, groups.map((g) => g.key), !anyOpen(groups))
   return true
 }
@@ -1279,6 +1443,16 @@ document.addEventListener('click', (ev) => {
     void orca.plugin.request('closed.remove', { sessionId }).catch(() => void load())
     return
   }
+  const ribbon = t.closest<HTMLElement>('[data-pin]')
+  if (ribbon) {
+    togglePin(ribbon.dataset.pin as string, ribbon.closest<HTMLElement>('.chip'))
+    return
+  }
+  const resumed = t.closest<HTMLElement>('[data-again]')
+  if (resumed) {
+    void openPin(resumed.dataset.again as string)
+    return
+  }
   const ok = t.closest<HTMLElement>('[data-dismiss]')
   if (ok) {
     ev.stopPropagation()
@@ -1304,7 +1478,15 @@ document.addEventListener('click', (ev) => {
 })
 document.addEventListener('keydown', (ev) => {
   const t = ev.target as HTMLElement
-  if (t.closest?.('[data-dismiss], [data-hide]')) return // ✓·× 버튼은 버튼 자체의 click 으로 처리
+  const session = t.closest?.<HTMLElement>('.chip[data-open], .mk')
+  if (session && isPinKey(ev)) {
+    ev.preventDefault()
+    const id = session.dataset.mark ?? session.querySelector<HTMLElement>('[data-pin]')?.dataset.pin
+    if (id !== undefined) togglePin(id, session)
+    else if (pins !== undefined) say(pins ? m.markNoId : m.marksUnread)
+    return
+  }
+  if (t.closest?.('[data-dismiss], [data-hide], [data-pin]')) return // ✓·×·리본 버튼은 버튼 자체의 click 으로 처리
   const chip = t.closest?.<HTMLElement>('[data-open]')
   if (chip && (ev.key === 'Enter' || ev.key === ' ')) {
     ev.preventDefault()

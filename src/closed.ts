@@ -26,9 +26,9 @@ export const CLOSED_KEEP_MS = 86_400_000
 /** 칸에 두는 최대 개수 */
 export const CLOSED_MAX = 10
 
-/** 새로 닫은 세션을 맨 앞에 넣는다. 같은 세션의 옛 항목은 뺀다. CLOSED_MAX 개까지 */
-export function addClosed(list: readonly Closed[], entry: Closed): Closed[] {
-  return [entry, ...list.filter((c) => c.sessionId !== entry.sessionId)].slice(0, CLOSED_MAX)
+/** 새로 닫은 세션을 맨 앞에 넣는다. 같은 세션의 옛 항목은 뺀다. max 개까지 (책갈피를 꽂은 것은 칸에 보이지 않으므로 워커가 그만큼 더 준다) */
+export function addClosed(list: readonly Closed[], entry: Closed, max = CLOSED_MAX): Closed[] {
+  return [entry, ...list.filter((c) => c.sessionId !== entry.sessionId)].slice(0, max)
 }
 
 /** 닫은 지 하루가 지나지 않은 것만 */
@@ -39,7 +39,7 @@ export function liveClosed(list: readonly Closed[], now: number): Closed[] {
 const text = (v: unknown): v is string => typeof v === 'string' && v.length > 0
 
 /** 저장해 둔 값을 읽는다. 모양이 틀린 항목과 다시 열 수 없는 에이전트는 버리고, 최근 순·중복 제거·개수 제한을 다시 맞춘다 */
-export function parseClosed(v: unknown): Closed[] {
+export function parseClosed(v: unknown, max = CLOSED_MAX): Closed[] {
   if (!Array.isArray(v)) return []
   const items: Closed[] = []
   for (const x of v) {
@@ -60,5 +60,5 @@ export function parseClosed(v: unknown): Closed[] {
   }
   items.sort((a, b) => b.closedAt - a.closedAt)
   const seen = new Set<string>()
-  return items.filter((c) => !seen.has(c.sessionId) && !!seen.add(c.sessionId)).slice(0, CLOSED_MAX)
+  return items.filter((c) => !seen.has(c.sessionId) && !!seen.add(c.sessionId)).slice(0, max)
 }

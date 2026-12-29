@@ -1,8 +1,9 @@
 // 목록 묶기: '내 차례'(승인·멈춤)를 늘 펼쳐 두고, 나머지 세션은 프로젝트별 폴더로 접어 둔다 (프로젝트가 없으면 워크스페이스별).
 // 순수 함수 (DOM 을 쓰지 않아 Node 테스트가 된다). 화면에 넣는 일과 저장은 panel.ts 가 한다.
 import { DAM, type Art } from './characters'
-import { chipHtml, esc, ICON_CHECKS, listItems } from './chips'
+import { chipHtml, esc, ICON_CHECKS, listItems, markHtml } from './chips'
 import { t, type Lang } from './i18n'
+import { pinnedKeys, type PinView } from './pins'
 import { categoryOf, countByCategory, isBackground, matches, type Category, type Counts, type Kind, type Row } from './sessions'
 
 /** 목록 모양: 폴더로 묶기(기본) / 한 목록(묶지 않음) */
@@ -205,21 +206,25 @@ export function removedKeys(e: { workspaceId: string; workspaceListId?: string }
   return [e.workspaceId, e.workspaceListId].filter((id) => !!id).map((id) => WORKSPACE + id)
 }
 
+/** 내 차례(승인·멈춤)인가 */
+const isTurn = (r: Row): boolean => ['waiting', 'stopped'].includes(categoryOf(r))
+
 export type Group = { key: string; rows: Row[]; here: boolean; open: boolean }
 
 /** 정렬된 목록을 내 차례(승인·멈춤)와 묶음(groupKey)으로 나눈다. 세션 하나는 한 곳에만 들어간다.
- *  묶음 순서는 남은 첫 세션이 앞선 순서, 안의 순서는 받은 그대로 */
-export function groupRows(sorted: readonly Row[], folds: Folds): { turn: Row[]; groups: Group[] } {
+ *  묶음 순서는 남은 첫 세션이 앞선 순서, 안의 순서는 받은 그대로.
+ *  taken: 책갈피 칸이 맡은 줄의 key 들 → 묶음과 그 개수에서 뺀다 (승인·멈춤이면 그래도 내 차례에 둔다) */
+export function groupRows(sorted: readonly Row[], folds: Folds, taken: ReadonlySet<string> = new Set()): { turn: Row[]; groups: Group[] } {
   const turn: Row[] = []
   const byKey = new Map<string, Row[]>()
-  // 보고 있는지는 내 차례로 빠진 세션까지 보고 정한다
+  // 보고 있는지는 내 차례와 책갈피로 빠진 세션까지 보고 정한다
   const here = new Set(sorted.filter((r) => r.here).map(groupKey))
   for (const r of sorted) {
-    const cat = categoryOf(r)
-    if (cat === 'waiting' || cat === 'stopped') {
+    if (isTurn(r)) {
       turn.push(r)
       continue
     }
+    if (taken.has(r.key)) continue
     const key = groupKey(r)
     const list = byKey.get(key)
     if (list) list.push(r)
@@ -345,22 +350,23 @@ export function patchList<E>(
   return next
 }
 
-/** 다시 그린 뒤 포커스를 줄 곳 [data-이름, 값], 앞에서부터 있는 것. 칩이나 칩의 ✓·× 에 포커스가 있었을 때만 (아니면 null).
+/** 다시 그린 뒤 포커스를 줄 곳 [data-이름, 값], 앞에서부터 있는 것. 칩이나 칩의 ✓·×·리본, 책갈피 줄에 포커스가 있었을 때만 (아니면 null).
  *  버튼이 사라졌으면 그 칩, 칩도 사라졌으면 그 묶음의 머리 줄, 묶음도 사라졌으면 가까운 머리 줄(아래쪽 먼저), 없으면 켜진 탭.
  *  heads: 다시 그리기 전에 보이던 머리 줄의 묶음 key 들 */
 export function focusTargets(
-  data: { open?: string; dismiss?: string; hide?: string } & Record<string, string | undefined>,
+  data: { open?: string; dismiss?: string; hide?: string; pin?: string } & Record<string, string | undefined>,
   rows: readonly Row[], heads: readonly string[], filter: Category
 ): [name: string, value: string][] | null {
-  const name = (['dismiss', 'hide', 'open'] as const).find((n) => data[n] !== undefined)
+  const name = (['dismiss', 'hide', 'pin', 'open'] as const).find((n) => data[n] !== undefined)
   if (!name) return null
   const key = data[name] as string
-  const row = rows.find((r) => r.key === key)
+  // 리본(pin)의 값은 세션 id, 나머지는 줄의 key 다
+  const row = rows.find((r) => (name === 'pin' ? r.sessionId : r.key) === key)
   const own = row && groupKey(row)
   const at = own ? heads.indexOf(own) : -1
   const near = heads.map((h, i) => ({ h, far: Math.abs(i - at) - (i > at ? 0.5 : 0) })).filter((x) => x.h !== own).sort((a, b) => a.far - b.far)
   const out: [string, string][] = [[name, key]]
-  if (name !== 'open') out.push(['open', key])
+  if (name !== 'open' && (row || name !== 'pin')) out.push(['open', row?.key ?? key])
   if (own) out.push(['fold', own])
   return [...out, ...near.map((x): [string, string] => ['fold', x.h]), ['filter', filter]]
 }
@@ -372,8 +378,8 @@ export function movedHeads(key: string, was: readonly Row[], now: readonly Row[]
 }
 
 /** 목록의 제목 줄: 왼쪽에 제목과 개수, 오른쪽에 버튼들 */
-const titleHtml = (title: string, n: number, buttons = ''): string =>
-  `<div class="sec"><span role="heading" aria-level="2">${esc(title)} <b>${n}</b></span>${buttons}</div>`
+const titleHtml = (title: string, n: number | null, buttons = ''): string =>
+  `<div class="sec"><span role="heading" aria-level="2">${esc(title)}${n === null ? '' : ` <b>${n}</b>`}</span>${buttons}</div>`
 
 /** ✓✓ 완료 모두 확인: 보이는 것만이 아니라 완료 전체를 확인함으로 옮긴다 (멈춤은 그대로). 완료가 없으면 ''.
  *  글자는 두 길이를 함께 두고, 줄에 들어가는 쪽을 패널이 재어 고른다 (panel.ts 의 fitTitles) */
@@ -385,31 +391,69 @@ function checkAllHtml(done: number, lang: Lang): string {
     `<span class="full">${esc(m.markAllSeen)}</span><span class="short">${esc(m.markAllSeenShort)}</span></button>`
 }
 
+/** 책갈피 칸 ('전체' 탭): 꽂은 순서대로 한 줄씩. 꽂은 것이 없으면 쓰는 법 한 줄, 못 읽었으면(null) 그렇다고 알리는 한 줄.
+ *  승인·멈춤인 세션은 칩으로 따로 보이므로 여기서는 뺀다 (한 세션은 한 번만). 처리되면 꽂은 순서의 제자리로 돌아온다. 남는 줄이 없으면 칸도 없다 */
+function markEntries(pins: readonly PinView[] | null, sorted: readonly Row[], now: number, art: Art, lang: Lang, buttons: string, opening: string | null): Entry[] {
+  const m = t(lang)
+  if (!pins?.length) {
+    return [{ key: 'marks', html: titleHtml(m.marks, null, buttons) }, { key: 'marksHint', html: `<div class="mk-hint">${esc(pins ? m.marksHint : m.marksUnread)}</div>` }]
+  }
+  const byKey = new Map(sorted.map((r) => [r.key, r]))
+  const lines = pins.map((pin) => ({ pin, row: pin.key === undefined ? undefined : byKey.get(pin.key) })).filter((x) => !x.row || !isTurn(x.row))
+  if (!lines.length) return []
+  return [
+    { key: 'marks', html: titleHtml(m.marks, lines.length, buttons) },
+    ...lines.map(({ pin, row }) => ({ key: `mark:${pin.sessionId}`, html: markHtml(pin, row, now, art, lang, opening === pin.sessionId) }))
+  ]
+}
+
 /** 목록에 그릴 줄들. 묶는 것은 '전체' 탭의 묶기 모양뿐이고, 그 밖에는 listItems 그대로.
- *  folder: 묶음 머리 줄의 폴더에 넣을 그림 (상태마다. 패널이 folderArtOf 로 고른다) */
+ *  folder: 묶음 머리 줄의 폴더에 넣을 그림 (상태마다. 패널이 folderArtOf 로 고른다).
+ *  pins: 책갈피. undefined 면 책갈피를 쓸 수 없는 Orca 라 칸이 없고, null 이면 저장해 둔 것을 못 읽었다. opening: 지금 이어 여는 책갈피의 세션 */
 export function listEntries(
   sorted: readonly Row[], counts: Counts, filter: Category, now: number, art: Art, lang: Lang,
-  layout: ListLayout, folds: Folds, order: readonly Kind[], folder: Art = DAM_FOLDER
+  layout: ListLayout, folds: Folds, order: readonly Kind[], folder: Art = DAM_FOLDER,
+  pins?: readonly PinView[] | null, opening: string | null = null
 ): Entry[] {
   const m = t(lang)
+  const chip = (r: Row): Entry => ({ key: `chip:${r.key}`, html: chipHtml(r, now, art, lang) })
+  const checkAll = checkAllHtml(counts.done, lang)
+  const marked = filter === 'all' && pins !== undefined && (sorted.length > 0 || !!pins?.length)
+  const marks = (buttons: string): Entry[] => (marked ? markEntries(pins ?? null, sorted, now, art, lang, buttons, opening) : [])
+  if (marked && !sorted.length) return [...marks(''), ...listItems(sorted, counts, filter, now, art, lang).map((html) => ({ key: 'empty', html }))]
+  if (marked && layout === 'flat') {
+    // 한 목록: 맨 앞에 이어진 승인·멈춤 → 책갈피 → 나머지. 승인을 책갈피보다 먼저 보이되, 사용자가 정한 순서(완료를 맨 앞에 둔 경우 등)는 바꾸지 않는다.
+    // 나머지에는 제목을 둔다: 없으면 책갈피가 어디서 끝나는지 알 수 없다
+    const taken = pinnedKeys(pins)
+    const end = sorted.findIndex((r) => !isTurn(r))
+    const turn = end < 0 ? sorted : sorted.slice(0, end)
+    const rest = sorted.slice(turn.length).filter((r) => isTurn(r) || !taken.has(r.key))
+    const above = [
+      ...(turn.length ? [{ key: 'turn', html: titleHtml(m.myTurn, turn.length) }, ...turn.map(chip)] : []),
+      ...marks(rest.length ? '' : checkAll)
+    ]
+    // 위에 아무 칸도 없으면(순서를 바꿨고 꽂은 세션이 모두 승인·멈춤) '그 밖'이 아니라 전체다
+    return rest.length ? [...above, { key: 'title', html: titleHtml(above.length ? m.others : m.tab.all, rest.length, checkAll) }, ...rest.map(chip)] : above
+  }
   if (layout === 'flat' || filter !== 'all' || !sorted.length) {
     const shown = sorted.filter((r) => matches(r, filter))
     const items = listItems(sorted, counts, filter, now, art, lang).map((html, i) => ({ key: shown[i] ? `chip:${shown[i].key}` : 'empty', html }))
     // '완료 모두 확인'을 둘 제목 줄은 전체(한 목록)와 완료 탭에만 있다
     if (!shown.length || (filter !== 'all' && filter !== 'done')) return items
-    return [{ key: 'title', html: titleHtml(m.tab[filter], counts[filter], checkAllHtml(counts.done, lang)) }, ...items]
+    return [{ key: 'title', html: titleHtml(m.tab[filter], counts[filter], checkAll) }, ...items]
   }
-  const { turn, groups } = groupRows(sorted, folds)
+  const { turn, groups } = groupRows(sorted, folds, pinnedKeys(pins))
   const out: Entry[] = []
   if (turn.length) {
     out.push({ key: 'turn', html: titleHtml(m.myTurn, turn.length) })
-    for (const r of turn) out.push({ key: `chip:${r.key}`, html: chipHtml(r, now, art, lang) })
+    out.push(...turn.map(chip))
   }
+  out.push(...marks(groups.length ? '' : checkAll))
   if (groups.length) {
     out.push({
       key: 'groups',
-      // 완료는 내 차례로 빠지지 않으므로, 완료가 있으면 이 줄도 꼭 있다
-      html: titleHtml(m.groupsTitle, groups.length, checkAllHtml(counts.done, lang) +
+      // 완료는 내 차례로 빠지지 않는다 → 완료가 있으면 이 줄이나 책갈피 제목 줄(폴더가 하나도 없을 때)에 버튼이 있다
+      html: titleHtml(m.groupsTitle, groups.length, checkAll +
         `<button id="foldAll" type="button">${esc(anyOpen(groups) ? m.foldAll : m.unfoldAll)}</button>`)
     })
     for (const g of groups) {

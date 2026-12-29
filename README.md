@@ -19,7 +19,7 @@
 <p align="center">
   <img src="https://img.shields.io/badge/Orca-plugin-E8590C?style=flat-square" alt="Orca plugin" />
   <img src="https://img.shields.io/badge/license-MIT-22c55e?style=flat-square" alt="MIT license" />
-  <img src="https://img.shields.io/badge/version-0.25.2-0891b2?style=flat-square" alt="Version 0.25.2" />
+  <img src="https://img.shields.io/badge/version-0.26.0-0891b2?style=flat-square" alt="Version 0.26.0" />
   <img src="https://img.shields.io/badge/network-none-475569?style=flat-square" alt="No network requests" />
 </p>
 
@@ -73,6 +73,7 @@ Orca shows agent state on tabs, on worktree cards and in its Agents feed. That t
   - The chips of the workspace you are viewing in Orca get a light teal background, an eye icon before the title and a bold workspace name, so you can tell which chips belong to what is on screen. A session whose tab is behind another tab keeps only the bold teal workspace name. Orca tells plugins only about terminal tabs, and while a chat, file or browser tab is in front it reports the first terminal tab as the one in front. So chats are marked unless the workspace's tabs are not split and a terminal tab other than the first is in front, and while you look at a chat, file or browser tab, the first terminal tab of that workspace is marked too (the two cannot be told apart). If you split the tabs and keep only a chat on one side, Orca leaves that side out, so the chat may lose its eye while the other side shows a terminal tab other than the first. A `Seen` chip is not dimmed while it is on screen. If Orca does not pass the id of the workspace on screen to plugins, it is found through its terminals, so a workspace that only has chat agents is not marked.
   - Tab names and which terminal tab is in front are not in the plugin API, so the plugin runs the `orca` command on this computer to read them (every 20 seconds, and every 2.5 seconds while the panel is open and the workspace you are viewing has a session and two or more terminal tabs, so the eye follows a tab you click in Orca within about 3 seconds). What it reads never leaves your computer. If the command cannot be used, everything works as before.
   - Colors follow your Orca theme (light or dark).
+- **Bookmarks**: pin a session you will come back to by clicking the pink bow on Dam's head (or on the upper left edge of your own picture). It appears when you point at a chip, and always on touch screens; the `B` key does the same for the focused session. Pinned sessions sit under **Bookmarks**, between **Your turn** and the folders, one 40px row each: face, name, project, state. They keep the order you pinned them in, whatever their state, never fade, never leave after the retention period, and are not repeated in the folders. While one needs approval or is stopped, it shows only under **Your turn**, with its bow, and goes back to its own place in the order once you have dealt with it. The number in the title counts the rows shown there, and the section is hidden while every pinned session is under Your turn. Close the tab and the row stays: **Resume** carries on with the conversation in a new tab. Orca does not let a plugin reopen a closed chat, so a closed chat offers **Open workspace** instead, and so does an agent Orca cannot resume. Click the bow again to remove the bookmark; a short notice offers **Undo** both ways. Up to 30. A bookmark belongs to the conversation (its agent session ID), so it survives restarts and moved tabs, and a new conversation in the same tab (`/clear`) does not inherit it. A session whose ID the agent has not reported yet cannot be pinned. Not shown on older Orca versions that do not report session IDs.
 - **Recently closed**: close a tab by mistake and its session waits for a day at the bottom of the panel, under **Recently closed**. **↻ Reopen** opens a new tab in the same workspace and carries on with that conversation, the way Orca's own Resume does; if the conversation is already open in another tab, it takes you there instead. `×` removes it from the list, and the section folds with its header. The section stays visible with a one-line hint when nothing has been closed. It only lists terminal sessions whose tab is really gone: a workspace put to sleep, or an agent you quit with its tab left open, does not show up there. Not shown on older Orca versions that cannot resume a session from a plugin.
 - **Dam**: raises a hand when approval is needed, squeezes his eyes shut when stopped, sticks his tongue out when done, looks at his laptop while working, and sleeps once seen. A big badge in the corner (orange !, red ■, green ✓, blue …, grey Z) keeps the states easy to tell apart even on small chips.
 - **My character**: press **⚙** at the top of the panel and the whole panel becomes the settings screen; **←** at the top takes you back to the list. In these **⚙ Settings** you can use your own picture (your child, your pet, yourself) instead of Dam. Put one picture in *Every state*, or a different one per state. A small corner badge (!, ■, ✓, •, z) still shows the state. A square picture of 128×128 px or larger works best (the middle is cropped to a square, so keep the face centered). PNG, JPG, GIF, WebP and SVG work; pictures are cut to a 128px circle (a GIF keeps moving: up to about 43 KB it is kept as it is, and a larger one, up to 20 MB, is made into a small moving WebP; an extremely long or wide one is saved as a still, and the screen says so) and kept in the plugin's own storage on this computer. **Back to Dam** brings Dam back.
@@ -100,7 +101,7 @@ Done / Stopped / Seen ──(new instructions)──▶ Working
 - **Done** means "the agent finished what it was asked and is waiting for the next instruction", not that the whole project is finished.
 - **Stopped** means the turn ended on a failure or was cut off before the agent finished (Orca's red dot).
 - **Seen** is a done or stopped session you have already looked at.
-- Sessions leave the list when: done, stopped and seen ones are **7 days old** or removed with `×`; any session's **terminal or chat tab is closed** (within 20 seconds). A closed terminal session then waits under **Recently closed** for a day. Approval and working sessions never expire.
+- Sessions leave the list when: done, stopped and seen ones are **7 days old** or removed with `×`; any session's **terminal or chat tab is closed** (within 20 seconds). A closed terminal session then waits under **Recently closed** for a day. Approval and working sessions never expire, and neither do bookmarked sessions.
 
 ## Settings
 
@@ -119,7 +120,7 @@ Since 0.20.0 the keep and notification settings are no longer in Orca Settings �
 
 - No network requests, no external fonts or scripts, no analytics.
 - Terminal text is read only for the last lines of a chip waiting for approval and the bottom lines of long-running ones. It is shown, never stored or sent.
-- Saved, in the plugin's own storage on this computer: seen, removed and stopped sessions, recently closed sessions (title, workspace and project names, agent and session ID; removed a day after closing, at the next check while Orca runs), the language, your character pictures (and the picture in the folders), the character size, the color of the workspace you are viewing, the list layout, the folders you folded or unfolded (by project ID, or by workspace ID without a project; the latter is forgotten when you remove the workspace while the plugin runs, and at most about 200 are kept), your order, how long to keep finished sessions, your notification choices and whether viewing in Orca marks as seen, and the last version whose update notice you closed.
+- Saved, in the plugin's own storage on this computer: seen, removed and stopped sessions, recently closed sessions (title, workspace and project names, agent and session ID; removed a day after closing, at the next check while Orca runs), bookmarks (the same details, kept until you remove them, at most 30), the language, your character pictures (and the picture in the folders), the character size, the color of the workspace you are viewing, the list layout, the folders you folded or unfolded (by project ID, or by workspace ID without a project; the latter is forgotten when you remove the workspace while the plugin runs, and at most about 200 are kept), your order, how long to keep finished sessions, your notification choices and whether viewing in Orca marks as seen, and the last version whose update notice you closed.
 - The feedback and ☆ buttons and *What's new* only open a GitHub page in your browser (a prefilled issue, this repository, or the release notes). Nothing leaves your computer until you submit or star it yourself.
 
 <a id="install"></a>
@@ -133,13 +134,13 @@ Since 0.20.0 the keep and notification settings are no longer in Orca Settings �
 | Access | Used for |
 |---|---|
 | `agent:read` | Receive agent status changes |
-| `agent:launch` | Reopen a recently closed session in a new tab, only when you press ↻ Reopen |
+| `agent:launch` | Reopen a recently closed session in a new tab, only when you press ↻ Reopen, or a closed bookmarked session, only when you press Resume |
 | `workspace:read` | Read workspace names and the agents in them |
 | `workspace:write` | Jump to a terminal (or workspace) when you click a chip; open the sidebar |
 | `terminal:read` | Read the last few lines of a terminal waiting for approval (again every 3 to 10 seconds, to notice that you approved), and the bottom lines of long-running ones (shown only, never stored) |
 | `history:read` | Read session titles of chat-pane agents (not the conversation) |
 | `notifications:show` | Approval, stopped and done notifications |
-| `storage:own` | Remember seen/removed/stopped and recently closed sessions, the language, your own character pictures, the character size, the color of the workspace you are viewing, the list layout and folded folders, your order, how long to keep finished sessions, your notification choices and whether viewing in Orca marks as seen (plugin-private storage) |
+| `storage:own` | Remember seen/removed/stopped and recently closed sessions, bookmarks, the language, your own character pictures, the character size, the color of the workspace you are viewing, the list layout and folded folders, your order, how long to keep finished sessions, your notification choices and whether viewing in Orca marks as seen (plugin-private storage) |
 | `settings:own` | Read, once, the keep-days and notification settings an earlier version saved in Orca's settings, to carry them over |
 
 It does not ask to type into terminals or read your files, and it starts an agent only when you press ↻ Reopen.
@@ -164,6 +165,7 @@ orca plugin dev watch . --json   # load into Orca and reload on save
 - `src/sessions.ts`: grouping, sorting, status-bar text, notification rules, preview lines (pure functions)
 - `src/groups.ts`: Your turn and the project folders, what is folded, their HTML (pure functions)
 - `src/closed.ts`: the recently closed list: keep for a day, at most 10, read what was saved (pure functions)
+- `src/pins.ts`: bookmarks: order, limit, read what was saved, match them to the listed sessions (pure functions)
 - `src/worker.ts`: state collection, status bar, notifications, shortcut and commands, panel requests
 - `panel/index.html` → `src/panel.ts`: the sidebar panel; chip HTML lives in `src/chips.ts`
 - `src/i18n.ts`: UI text (English, Korean, Chinese, Japanese)
