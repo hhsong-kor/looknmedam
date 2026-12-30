@@ -3,13 +3,16 @@
 // 색은 Orca 테마를 따른다: Orca 가 <html> 에 light/dark 클래스를 붙이고 바뀌면 바로 바꿔 준다.
 import type { Snapshot } from './protocol'
 import { closedHtml, tabsHtml } from './chips'
+import { isBackdropKey } from './backdrop'
 import { isCharacterKey, PREFS_KEY, SIZE_KEY, VIEW_KEY } from './custom'
 import { FOLDS_KEY, focusTargets, LAYOUT_KEY, listEntries, movedHeads, retryRead, settledWithin } from './groups'
 import { isPinKey } from './pins'
+import { loadBackdrop } from './panel/backdrop'
+import { fall, placeDecor } from './panel/decor'
 import { $, byData, lang, m, setHtml } from './panel/dom'
 import { focusSelector } from './panel/focus'
 import { fitHeads, fitTabs, focusTab, foldClick, listShown, placeTip, setList } from './panel/list'
-import { foldMem, folds, layout, layoutKnown, layoutReads, loadOrder, loadSize, loadView, order } from './panel/look'
+import { applyLook, foldMem, folds, layout, layoutKnown, layoutReads, loadOrder, loadSize, loadTheme, loadView, order } from './panel/look'
 import { openingPin, openPin, say, togglePin } from './panel/marks'
 import { loadPrefs } from './panel/prefs'
 import { connect } from './panel/redraw'
@@ -18,7 +21,8 @@ import { charClick, renderChar } from './panel/settings'
 import { art, folder, loadCustom } from './panel/slots'
 import { pickFilter, state, toggleClosed, usePins } from './panel/state'
 import { REPO_URL } from './report'
-import { ORDER_KEY, sortRows, type Category, type Row } from './sessions'
+import { ORDER_KEY, sortRows, type Category, type Kind, type Row } from './sessions'
+import { finishedNow, kindsOf, THEME_KEY } from './themes'
 import { updateHtml } from './update'
 
 /** 워커에 '패널 살아 있음'을 알리는 간격 (워커의 PANEL_STALE_MS 보다 충분히 짧게) */
@@ -33,6 +37,8 @@ let loaded = false
 let rev = -1
 /** 지난번에 그린 세션들 (× 로 막 빠진 칩이 어느 묶음에 있었는지 찾는 데 쓴다) */
 let rowsShown: Row[] = []
+/** 지난번에 받은 목록의 줄마다 분류 (방금 완료된 세션이 있는지 견준다. 처음에는 없다) */
+let kindsGot: Map<string, Kind> | undefined
 
 function render(): void {
   // 다시 그려도 키보드로 고른 칩·탭에 포커스가 남게
@@ -43,15 +49,17 @@ function render(): void {
   const focusSel = chipFocus ? null : focusSelector(active)
   const headFocus = active?.dataset.fold
   const [was, has] = [rowsShown, byData]
+  const restyled = applyLook() // 테마의 CSS 를 먼저 넣고 그린다 (그 글꼴·크기로 잰다)
   renderChar()
-  if (setHtml($('tabs'), tabsHtml(state.counts, state.filter, lang, order))) fitTabs() // 같은 작업 안에서 재어 깜빡이지 않는다
+  if (setHtml($('tabs'), tabsHtml(state.counts, state.filter, lang, order)) || restyled) fitTabs() // 같은 작업 안에서 재어 깜빡이지 않는다
   if (loaded && layoutReady) {
-    setList(listEntries(sortRows(state.rows, order), state.counts, state.filter, Date.now(), art, lang, layout, folds, order, folder, state.pins, openingPin))
+    setList(listEntries(sortRows(state.rows, order), state.counts, state.filter, Date.now(), art(), lang, layout, folds, order, folder(), state.pins, openingPin))
     fitHeads()
   }
   if (loaded) setHtml($('upd'), state.update ? updateHtml(state.update, lang) : '')
   if (loaded) setHtml($('closed'), closedHtml(state.closed, state.closedOpen, Date.now(), lang, { opening: reopening, failed: reopenFailed }))
   rowsShown = state.rows
+  placeDecor() // 목록의 길이가 바뀌었을 수 있다
   if (focusSel) document.querySelector<HTMLElement>(focusSel)?.focus()
   // ✓✓ 완료 모두 확인에 초점이 있는 채로 버튼이 사라지면 (Enter 로 완료를 모두 옮겼을 때) 초점이 BODY 로 빠진다 → 탭 줄로
   if (active?.id === 'dismissAll' && !document.getElementById('dismissAll')) focusTab()
@@ -79,6 +87,8 @@ function paint(): boolean {
 function apply(snap: Snapshot): boolean {
   if (snap.rev < rev) return false // 늦게 도착한 옛 목록: 건너뛴다 (제대로 온 것으로 치지 않는다. 맞춰 둔 다시 읽기가 남는다)
   rev = snap.rev
+  if (finishedNow(kindsGot, snap.rows)) fall() // 세션이 방금 완료됐다: 테마의 조각을 한 번 날린다 (조각은 목록 위에 뜨므로 그리기 전에 띄워도 같다)
+  kindsGot = kindsOf(snap.rows)
   state.rows = snap.rows
   state.counts = snap.counts
   state.closed = snap.closed
@@ -202,6 +212,8 @@ void loadCustom()
 void loadOrder()
 void loadSize()
 void loadView()
+void loadTheme()
+void loadBackdrop()
 void settledWithin(layoutReads.run(), LAYOUT_WAIT_MS).then(() => {
   if (layoutReady) return
   layoutReady = true
@@ -221,6 +233,8 @@ orca.storage.onDidChange(({ key }) => {
   if (key === ORDER_KEY) void loadOrder()
   if (key === SIZE_KEY) void loadSize()
   if (key === VIEW_KEY) void loadView()
+  if (key === THEME_KEY) void loadTheme()
+  if (isBackdropKey(key)) void loadBackdrop()
   if (key === LAYOUT_KEY) void layoutReads.run()
   if (key === FOLDS_KEY) void foldMem.load()
 })

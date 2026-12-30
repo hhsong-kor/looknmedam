@@ -35,3 +35,31 @@ export function fromHtml(html: string): Element {
   tpl.innerHTML = html
   return tpl.content.firstElementChild as Element
 }
+
+// 칸 밖에 놓은 파일로 패널이 그 파일을 열어 버리지 않게
+const isFileDrag = (ev: DragEvent) => !!ev.dataTransfer?.types?.includes('Files')
+document.addEventListener('dragover', (ev) => { if (isFileDrag(ev)) ev.preventDefault() })
+document.addEventListener('drop', (ev) => { if (isFileDrag(ev)) ev.preventDefault() })
+
+/** 설정 화면에서 selector 에 맞는 칸에 파일을 끌어다 놓으면 put 을 부른다. 끄는 동안 그 칸에 drag 표시를 단다 */
+export function fileDrops(selector: string, put: (box: HTMLElement, file: File | undefined) => void): void {
+  const boxOf = (el: EventTarget | null) => (el as HTMLElement | null)?.closest?.<HTMLElement>(selector) ?? null
+  const set = $('set')
+  set.addEventListener('dragover', (ev) => {
+    const box = boxOf(ev.target)
+    if (!box) return
+    ev.preventDefault()
+    box.classList.add('drag')
+  })
+  set.addEventListener('dragleave', (ev) => {
+    const box = boxOf(ev.target)
+    if (box && !box.contains(ev.relatedTarget as Node | null)) box.classList.remove('drag')
+  })
+  set.addEventListener('drop', (ev) => {
+    const box = boxOf(ev.target)
+    if (!box) return
+    ev.preventDefault()
+    box.classList.remove('drag')
+    put(box, ev.dataTransfer?.files?.[0])
+  })
+}

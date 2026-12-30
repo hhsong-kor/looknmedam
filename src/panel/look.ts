@@ -1,9 +1,11 @@
-// 목록이 보이는 모양의 설정: 순서, 캐릭터 크기, 보고 있는 곳의 색, 목록 모양과 접힌 묶음.
+// 목록이 보이는 모양의 설정: 순서, 캐릭터 크기, 테마, 보고 있는 곳의 색, 목록 모양과 접힌 묶음.
 // 값마다 화면에 쓰는 일(use)이 있고, 읽기(load)와 저장(save)은 storedSetting 이 맡는다. 설정을 하나 더 두려면 같은 모양으로 더한다
 import { compactList, parseSize, parseView, pickValue, SIZE_KEY, sizeVars, VIEW_COLORS, VIEW_KEY, viewCss, type Size, type View } from '../custom'
 import { foldMemory, FOLDS_KEY, LAYOUT_KEY, parseFolds, parseLayout, type Folds, type ListLayout } from '../groups'
 import { DEFAULT_ORDER, ORDER_KEY, parseOrder, type Kind } from '../sessions'
-import './dom' // 본 스타일을 먼저 넣는다 (viewStyle 은 그 뒤)
+import { lookOf, NO_THEME, parsePick, shownTheme, THEME_KEY, type Look, type Pick } from '../themes'
+import { backdrop } from './backdrop'
+import './dom' // 본 스타일을 먼저 넣는다 (themeStyle·viewStyle 은 그 뒤)
 import { readLocal, readLocalJson, writeLocal } from './local'
 import { render } from './redraw'
 import { storedSetting } from './setting'
@@ -40,16 +42,53 @@ function useSize(v: unknown): void {
 
 export const { load: loadSize, save: saveSize } = storedSetting<Size>(SIZE_KEY, useSize)
 
+// ── 테마 ──────────────────────────────────────────────
+
+/** 고른 테마와 그 설정 (사용자가 ⚙ 에서 고름). 크기처럼 저장소를 읽기 전에도 지난번 테마로 그리도록 localStorage 에도 둔다 */
+const THEME_LOCAL_KEY = 'looknmedam.theme'
+export let pick: Pick = parsePick(readLocalJson(THEME_LOCAL_KEY))
+/** 지금 화면의 모습: 고른 테마·오늘의 달·넣어 둔 그림으로 정한다. 기본 테마는 아무것도 넣지 않는다 */
+export let look: Look = lookOf(NO_THEME, pick, null)
+const themeStyle = document.createElement('style')
+themeStyle.id = 'themeStyle'
+
+/** 화면의 모습을 다시 정해 그 CSS 를 넣는다. 모습이 바뀌었으면 true (글자 폭이 달라질 수 있어 탭을 다시 잰다).
+ *  그릴 때마다 부른다: 열어 둔 채 달이 바뀌어도 다음에 그릴 때 그 계절의 테마가 된다 (타이머를 두지 않는다).
+ *  테마의 CSS 는 본 스타일과 viewStyle 사이에 두고, 기본 테마일 때는 <style> 도 두지 않는다 */
+export function applyLook(): boolean {
+  const next = lookOf(shownTheme(pick, new Date().getMonth(), !!backdrop), pick, backdrop)
+  const changed = next.css !== look.css
+  look = next
+  if (!changed) return false
+  themeStyle.textContent = look.css
+  const after = document.getElementById('viewStyle')
+  if (!look.css) themeStyle.remove()
+  else if (after) after.before(themeStyle)
+  else document.head.append(themeStyle)
+  if (after) applyView() // 테마의 칩 색 위에서 글자 대비를 다시 맞춘다 (처음에는 아래에서 viewStyle 을 만들며 한다)
+  return true
+}
+applyLook()
+
+function usePick(v: unknown): void {
+  pick = parsePick(v)
+  writeLocal(THEME_LOCAL_KEY, JSON.stringify(pick))
+  render()
+}
+
+export const { load: loadTheme, save: saveTheme } = storedSetting<Pick>(THEME_KEY, usePick)
+
 // ── 보고 있는 곳의 색 ──────────────────────────────────────────────
 
 /** 보고 있는 워크스페이스 색 (#7, 사용자가 ⚙ 에서 고름). 크기처럼 저장소를 읽기 전에도 지난번 색으로 그리도록 localStorage 에도 둔다.
- *  테마별 규칙(viewCss)을 본 스타일 뒤의 <style> 에 넣는다 → Orca 테마를 바꾸면 CSS 가 바로 따른다 */
+ *  테마별 규칙(viewCss)을 본 스타일 뒤의 <style> 에 넣는다 → Orca 테마를 바꾸면 CSS 가 바로 따른다.
+ *  색을 직접 고르지 않았으면 테마의 색을 쓰고, 글자 대비는 테마의 칩 색으로 맞춘다 (look.view) */
 const VIEW_LOCAL_KEY = 'looknmedam.view'
 export let view: View = parseView(readLocalJson(VIEW_LOCAL_KEY))
 const viewStyle = document.createElement('style')
 viewStyle.id = 'viewStyle'
-const applyView = () => {
-  viewStyle.textContent = viewCss(view)
+function applyView(): void {
+  viewStyle.textContent = viewCss(view, look.view)
 }
 applyView()
 document.head.append(viewStyle) // 본 스타일 뒤 (같은 우선순위면 뒤가 이긴다)

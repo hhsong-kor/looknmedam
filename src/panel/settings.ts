@@ -2,9 +2,11 @@
 import { settingsHtml, parseSize, parseView, stepKeep, TOGGLE_KEYS, type PictureSlot } from '../custom'
 import { parseLayout } from '../groups'
 import { DEFAULT_ORDER, moveKind, type Kind } from '../sessions'
-import { $, byData, lang } from './dom'
+import { fitFor, NO_THEME, parsePick, pickTheme, themeSectionHtml, toggleFall, toggleSeason } from '../themes'
+import { backdrop, clearBackdrop, forgetOwnError, ownNote, putBackdrop } from './backdrop'
+import { $, byData, fileDrops, lang } from './dom'
 import { fitTabs } from './list'
-import { layout, order, saveLayout, saveOrder, saveSize, saveView, size, view } from './look'
+import { layout, look, order, pick, saveLayout, saveOrder, saveSize, saveTheme, saveView, size, view } from './look'
 import { loadPrefs, prefs, savePref } from './prefs'
 import { render } from './redraw'
 import { clearSlot, custom, pickFile, resetDam, showNotes, slotNotes } from './slots'
@@ -20,7 +22,8 @@ export function renderChar(): void {
   document.body.classList.toggle('set-open', setOpen) // 패널 전체가 설정 화면 (맨 위 바·탭·목록은 숨김)
   $('setBtn').setAttribute('aria-expanded', String(setOpen))
   if (!setOpen) return
-  const html = settingsHtml(custom, order, size, view, prefs, lang, layout)
+  const section = themeSectionHtml(pick, new Date().getMonth(), backdrop, lang, ownNote)
+  const html = settingsHtml(custom, order, size, view, prefs, lang, layout, { section, dams: look.dams })
   if (html === charShown) return // 같은 내용이면 다시 그리지 않는다 (30초 새로 그림·끌어 놓기 표시 유지)
   box.innerHTML = html
   charShown = html
@@ -54,6 +57,7 @@ function closeChar(focusButton: boolean): void {
   setOpen = false
   for (const [s, n] of slotNotes) if (!n.busy) slotNotes.delete(s)
   showNotes()
+  forgetOwnError()
   render()
   // 숨어 있는 동안 fitTabs 는 높이 0 으로 재므로, 탭이 다시 보이는 이 작업 안에서 다시 잰다 (깜빡이지 않게)
   fitTabs()
@@ -127,6 +131,36 @@ function lookClick(t: HTMLElement): boolean {
   return false
 }
 
+/** 내 그림 테마에 그림을 넣는다. 넣었으면 놓는 방법을 그 그림에 맞춘다 (작은 정사각형은 무늬 반복, 아니면 위에 맞추기) */
+async function putOwn(file: File | undefined): Promise<void> {
+  const pic = await putBackdrop(file)
+  if (pic) await saveTheme({ ...pick, fit: fitFor(pic.w, pic.h) })
+}
+/** 내 그림 테마의 그림을 고르는 창: PNG·JPG·WebP 만 보인다 (화면에는 두지 않는 input) */
+const ownInput = Object.assign(document.createElement('input'), { type: 'file', accept: 'image/png,image/jpeg,image/webp' })
+ownInput.addEventListener('change', () => {
+  const file = ownInput.files?.[0]
+  ownInput.value = ''
+  void putOwn(file)
+})
+fileDrops('[data-backdrop]', (_, file) => void putOwn(file))
+
+/** 테마 칸의 누름: 미리보기 버튼, 완료되면 날리기·계절 따라 바꾸기, 내 그림의 고르기·빼기·놓는 방법·진하기 */
+function themeClick(t: HTMLElement): boolean {
+  const d = t.closest<HTMLElement>('[data-theme], [data-fall], [data-season], [data-fit], [data-veil], [data-own]')?.dataset
+  if (!d) return false
+  if (d.theme !== undefined) void saveTheme(pickTheme(pick, d.theme, new Date().getMonth()))
+  else if (d.fall !== undefined) void saveTheme(toggleFall(pick, d.fall))
+  else if (d.season !== undefined) void saveTheme(toggleSeason(pick))
+  else if (d.fit !== undefined || d.veil !== undefined) void saveTheme(parsePick({ ...pick, ...d }))
+  else if (d.own === 'pick') ownInput.click()
+  // 그림을 빼면 기본 테마로 돌아간다
+  else void clearBackdrop().then((gone) => {
+    if (gone) void saveTheme({ ...pick, id: NO_THEME })
+  })
+  return true
+}
+
 /** 내 그림 칸의 누름 */
 function pictureClick(t: HTMLElement): boolean {
   if (t.id === 'resetDam') {
@@ -158,7 +192,7 @@ export function charClick(t: HTMLElement): boolean {
     closeChar(true)
     return true
   }
-  return prefClick(t) || lookClick(t) || pictureClick(t)
+  return prefClick(t) || themeClick(t) || lookClick(t) || pictureClick(t)
 }
 
 document.addEventListener('keydown', (ev) => {
