@@ -241,7 +241,7 @@ test('보고 있는 워크스페이스 색: 밝은·어두운 테마 규칙 (청
   }
 })
 
-// 패널 CSS(panel.ts STYLE)의 실제 값으로 WCAG 대비를 따로 계산한다. CSS color-mix(in srgb) 처럼 0~255 값을 그대로 섞는다
+// 패널 CSS(panel/style.ts STYLE)의 실제 값으로 WCAG 대비를 따로 계산한다. CSS color-mix(in srgb) 처럼 0~255 값을 그대로 섞는다
 const PANEL = panelSource()
 const themeVars = (head: string): Record<string, string> => {
   const block = PANEL.slice(PANEL.indexOf(head)).split('}')[0]

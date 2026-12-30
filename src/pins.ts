@@ -1,4 +1,4 @@
-// 책갈피: 다시 찾아올 세션에 담이의 리본을 꽂아 둔다. 여기는 목록을 다루는 순수 함수만 둔다 (저장과 이어 열기는 src/worker.ts, 그리기는 groups.ts·chips.ts).
+// 책갈피: 다시 찾아올 세션에 담이의 리본을 꽂아 둔다. 여기는 목록을 다루는 순수 함수만 둔다 (저장은 src/worker/pins.ts, 이어 열기는 src/worker/open.ts, 그리기는 groups.ts·chips.ts).
 //
 // 책갈피는 에이전트의 세션 id 로 기억한다. 터미널 id 와 paneKey 는 탭을 다시 열거나 Orca 를 다시 시작하면 바뀔 수 있지만,
 // 세션 id 는 대화 자체의 것이라 그대로이고 이어 열 때(agent.resume) 쓰는 값과 같다.
