@@ -112,6 +112,8 @@ type Messages = {
   viewHint: string
   viewColor: { cyan: string; blue: string; violet: string; pink: string; orange: string; yellow: string; green: string; gray: string }
   viewCustom: string
+  /** 보고 있는 곳의 색을 테마의 색으로 되돌리는 단추 */
+  viewTheme: string
   strengthTitle: string
   strength: { soft: string; normal: string; strong: string }
   viewDemo: string
@@ -311,6 +313,7 @@ export const MESSAGES: Record<Lang, Messages> = {
     viewHint: 'Used for its chip background, the eye and its workspace name. Adjusted for light and dark themes.',
     viewColor: { cyan: 'Teal', blue: 'Blue', violet: 'Violet', pink: 'Pink', orange: 'Orange', yellow: 'Yellow', green: 'Green', gray: 'Gray' },
     viewCustom: 'Custom',
+    viewTheme: 'Theme color',
     strengthTitle: 'Strength',
     strength: { soft: 'Subtle', normal: 'Normal', strong: 'Strong' },
     viewDemo: 'Workspace you are viewing',
@@ -480,6 +483,7 @@ export const MESSAGES: Record<Lang, Messages> = {
     viewHint: '지금 보고 있는 워크스페이스의 칩 배경·눈·이름에 쓰는 색입니다. 밝은·어두운 테마에 맞게 조절됩니다.',
     viewColor: { cyan: '청록', blue: '파랑', violet: '보라', pink: '분홍', orange: '주황', yellow: '노랑', green: '초록', gray: '회색' },
     viewCustom: '직접 고르기',
+    viewTheme: '테마 색',
     strengthTitle: '진하기',
     strength: { soft: '옅게', normal: '보통', strong: '진하게' },
     viewDemo: '보고 있는 워크스페이스',
@@ -647,6 +651,7 @@ export const MESSAGES: Record<Lang, Messages> = {
     viewHint: '用于正在查看的工作区的卡片背景、眼睛图标和工作区名称，并按浅色和深色主题自动调整。',
     viewColor: { cyan: '青色', blue: '蓝色', violet: '紫色', pink: '粉色', orange: '橙色', yellow: '黄色', green: '绿色', gray: '灰色' },
     viewCustom: '自定义',
+    viewTheme: '主题色',
     strengthTitle: '浓度',
     strength: { soft: '浅', normal: '标准', strong: '深' },
     viewDemo: '正在查看的工作区',
@@ -813,6 +818,7 @@ export const MESSAGES: Record<Lang, Messages> = {
     viewHint: '表示中のワークスペースのチップの背景・目のアイコン・ワークスペース名に使う色です。ライト・ダークテーマに合わせて調整されます。',
     viewColor: { cyan: 'ティール', blue: 'ブルー', violet: 'バイオレット', pink: 'ピンク', orange: 'オレンジ', yellow: 'イエロー', green: 'グリーン', gray: 'グレー' },
     viewCustom: 'カスタム',
+    viewTheme: 'テーマの色',
     strengthTitle: '濃さ',
     strength: { soft: '淡い', normal: '標準', strong: '濃い' },
     viewDemo: '表示中のワークスペース',

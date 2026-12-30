@@ -255,8 +255,15 @@ export function parseView(v: unknown): View {
   return { color, strength, ...(o.picked === true ? { picked: true as const } : {}) }
 }
 
-/** 사용자가 색을 골랐다 (견본, 직접 고르기 창): 그 색으로 바꾸고 골랐다는 표시를 남긴다 */
-export const pickColor = (view: View, color: unknown): View => parseView({ ...view, color, picked: true })
+/** 견본 줄의 '테마 색' 단추의 값 (색 이름이 아니다. 저장하지 않는다) */
+const THEME_SWATCH = 'theme'
+/** 사용자가 색을 골랐다 (견본, 직접 고르기 창): 그 색으로 바꾸고 골랐다는 표시를 남긴다. '테마 색'이면 고른 적이 없는 값으로 되돌린다 */
+export const pickColor = (view: View, color: unknown): View =>
+  parseView(color === THEME_SWATCH ? { strength: view.strength } : { ...view, color, picked: true })
+/** 색을 한 번도 고르지 않았는가: 이때만 테마의 색을 쓴다 */
+const untouched = (view: View): boolean => !view.picked && view.color === DEFAULT_VIEW.color
+/** 견본 줄에서 눌려 있을 단추. look: 지금 테마가 주는 것 (테마에 색이 따로 있고 고른 적이 없으면 '테마 색') */
+export const swatchOf = (view: View, look?: ViewLook): string => (look?.light.accent && untouched(view) ? THEME_SWATCH : view.color)
 
 /** 테마별 CSS 규칙. 패널이 본 스타일 뒤에 붙여 --view 변수들과 보고 있는 칩의 글자색을 덮는다 (테마를 바꾸면 CSS 가 바로 따른다).
  *  이름·눈 글자는 고른 색에서 시작해 대비가 모자라면 밝은 테마는 어둡게, 어두운 테마는 밝게 조금씩 옮긴다 (직접 고른 색도 같다).
@@ -266,9 +273,8 @@ export function viewCss(view: View, look?: ViewLook): string {
   const mix = VIEW_MIX[view.strength]
   const pal = isViewColor(view.color) ? VIEW_PALETTE[view.color] : null
   const own = !pal && HEX.test(view.color) ? view.color : null
-  const untouched = !view.picked && view.color === DEFAULT_VIEW.color
   const rules = (mode: Mode) => {
-    const themed = untouched ? look?.[mode] : undefined
+    const themed = untouched(view) ? look?.[mode] : undefined
     const pair = themed?.accent ?? pal?.[mode] ?? (own ? [own, own] : VIEW_PALETTE.cyan[mode])
     // 테마의 섞는 양은 '보통'일 때의 값이다. 다른 진하기는 기본 색에서의 비율대로 옮긴다
     const pct = themed?.accent && themed.mix ? Math.round((themed.mix * mix[mode]) / VIEW_MIX.normal[mode]) : mix[mode]
@@ -283,15 +289,19 @@ export function pickValue(view: View): string {
   return !isViewColor(view.color) && HEX.test(view.color) ? view.color : VIEW_PALETTE[isViewColor(view.color) ? view.color : 'cyan'].light[0].toLowerCase()
 }
 
-/** 설정 화면의 '보고 있는 워크스페이스 색' 부분: 여덟 색 + 직접 고르기, 진하기 세 단계, 미리보기 */
-export function viewSectionHtml(view: View, lang: Lang): string {
+/** 설정 화면의 '보고 있는 워크스페이스 색' 부분: 여덟 색 + 직접 고르기, 진하기 세 단계, 미리보기.
+ *  look: 지금 테마가 주는 것. 테마에 색이 따로 있으면 맨 앞에 그 색으로 되돌리는 '테마 색' 단추를 둔다 */
+export function viewSectionHtml(view: View, lang: Lang, look?: ViewLook): string {
   const m = t(lang)
   const own = !isViewColor(view.color)
+  const on = swatchOf(view, look)
+  const [l, d] = [look?.light.accent, look?.dark.accent]
+  const themed = l && d ? `<button type="button" class="th-view" data-view-color="${THEME_SWATCH}" style="--sw-l:${l[0]};--sw-d:${d[0]}" aria-pressed="${on === THEME_SWATCH}"><i></i>${esc(m.viewTheme)}</button>` : ''
   const swatches = VIEW_COLORS.map((c) => {
     const [l] = VIEW_PALETTE[c].light
     const [d] = VIEW_PALETTE[c].dark
     const name = esc(m.viewColor[c])
-    return `<button type="button" class="vsw" data-view-color="${c}" style="--sw-l:${l};--sw-d:${d}" aria-label="${name}" title="${name}" aria-pressed="${c === view.color}"></button>`
+    return `<button type="button" class="vsw" data-view-color="${c}" style="--sw-l:${l};--sw-d:${d}" aria-label="${name}" title="${name}" aria-pressed="${c === on}"></button>`
   }).join('')
   const pick = pickValue(view)
   const custom =
@@ -299,7 +309,7 @@ export function viewSectionHtml(view: View, lang: Lang): string {
     `<input type="color" id="viewPick" value="${esc(pick)}" aria-label="${esc(m.viewCustom)}"><span>${esc(m.viewCustom)}</span></label>`
   return (
     `<section aria-labelledby="viewT"><h4 id="viewT">${esc(m.viewTitle)}</h4><p>${esc(m.viewHint)}</p>` +
-    `<div class="swatches">${swatches}${custom}</div>` +
+    `<div class="swatches">${themed}${swatches}${custom}</div>` +
     choiceHtml('view-strength', STRENGTHS, view.strength, m.strength, m.strengthTitle) +
     `<div class="view-demo" aria-hidden="true"><span class="eye">${EYE}</span><b>${esc(m.viewDemo)}</b></div>` +
     `</section>`
@@ -424,10 +434,10 @@ export function prefsSectionHtml(prefs: Prefs, lang: Lang): string {
 
 /** ⚙ 를 누르면 패널 전체가 되는 설정 화면: ← (목록으로)·제목 + 테마 + 내 캐릭터(폴더 속 그림 포함) + 캐릭터 크기(미리보기) + 보고 있는 워크스페이스 색 + 목록 모양 + 순서 + 확인함 + 보관 + 알림.
  *  prefs 가 null 이면(워커에서 한 번도 못 읽음) 확인함·보관·알림은 그리지 않는다.
- *  themed: 맨 위의 테마 칸(themes.ts 의 themeSectionHtml)과 지금 테마의 담이 */
+ *  themed: 맨 위의 테마 칸(themes.ts 의 themeSectionHtml), 지금 테마의 담이, 지금 테마가 보고 있는 곳의 색에 주는 것 */
 export function settingsHtml(
   custom: CustomArt | null, order: readonly Kind[], size: Size, view: View, prefs: Prefs | null, lang: Lang, layout: ListLayout = 'groups',
-  themed: { section: string; dams: Dams } = { section: '', dams: PLAIN_DAMS }
+  themed: { section: string; dams: Dams; view?: ViewLook } = { section: '', dams: PLAIN_DAMS }
 ): string {
   const m = t(lang)
   return (
@@ -435,7 +445,7 @@ export function settingsHtml(
     themed.section +
     charSectionHtml(custom, lang, themed.dams) +
     sizeSectionHtml(size, custom, lang, themed.dams.chip) +
-    viewSectionHtml(view, lang) +
+    viewSectionHtml(view, lang, themed.view) +
     layoutSectionHtml(layout, lang) +
     orderSectionHtml(order, lang) +
     (prefs ? prefsSectionHtml(prefs, lang) : '')

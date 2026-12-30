@@ -1,6 +1,6 @@
 // 목록이 보이는 모양의 설정: 순서, 캐릭터 크기, 테마, 보고 있는 곳의 색, 목록 모양과 접힌 묶음.
 // 값마다 화면에 쓰는 일(use)이 있고, 읽기(load)와 저장(save)은 storedSetting 이 맡는다. 설정을 하나 더 두려면 같은 모양으로 더한다
-import { compactList, parseSize, parseView, pickColor, pickValue, SIZE_KEY, sizeVars, VIEW_COLORS, VIEW_KEY, viewCss, type Size, type View } from '../custom'
+import { compactList, parseSize, parseView, pickColor, pickValue, SIZE_KEY, sizeVars, swatchOf, VIEW_COLORS, VIEW_KEY, viewCss, type Size, type View } from '../custom'
 import { foldMemory, FOLDS_KEY, LAYOUT_KEY, parseFolds, parseLayout, type Folds, type ListLayout } from '../groups'
 import { DEFAULT_ORDER, ORDER_KEY, parseOrder, type Kind } from '../sessions'
 import { lookOf, NO_THEME, parsePick, shownTheme, THEME_KEY, type Look, type Pick } from '../themes'
@@ -107,7 +107,8 @@ function useView(v: unknown): void {
 
 /** 설정 화면의 색·진하기 눌림, 직접 고르기 표시와 값을 지금 색에 맞춘다 (설정 화면이 닫혀 있으면 할 일 없음) */
 function markView(): void {
-  for (const b of document.querySelectorAll<HTMLElement>('[data-view-color]')) b.setAttribute('aria-pressed', String(b.dataset.viewColor === view.color))
+  const on = swatchOf(view, look.view)
+  for (const b of document.querySelectorAll<HTMLElement>('[data-view-color]')) b.setAttribute('aria-pressed', String(b.dataset.viewColor === on))
   for (const b of document.querySelectorAll<HTMLElement>('[data-view-strength]')) b.setAttribute('aria-pressed', String(b.dataset.viewStrength === view.strength))
   document.querySelector('.vsw-own')?.classList.toggle('on', !(VIEW_COLORS as readonly string[]).includes(view.color))
   const pick = document.getElementById('viewPick') as HTMLInputElement | null

@@ -7,7 +7,7 @@ import { assert, test } from 'orca/testing'
 import type { Backdrop } from './backdrop'
 import { DAM } from './characters'
 import { blend, contrast, hexOf, rgbOf, type Rgb } from './color'
-import { artOf, CHIP_TEXT, DEFAULT_VIEW, folderArtOf, MODE_ROOT, parseView, pickColor, PLAIN_DAMS, settingsHtml, SIZES, VIEW_BASE, VIEW_COLORS, viewCss, type CustomArt, type Mode, type Prefs, type Size, type View } from './custom'
+import { artOf, CHIP_TEXT, DEFAULT_VIEW, folderArtOf, MODE_ROOT, parseView, pickColor, PLAIN_DAMS, settingsHtml, SIZES, VIEW_BASE, VIEW_COLORS, viewCss, type CustomArt, type Mode, type Prefs, type Size, type View, type ViewLook } from './custom'
 import { LIST_LAYOUTS, type ListLayout } from './groups'
 import { MESSAGES, t, type Lang } from './i18n'
 import { panelFile } from './panel-source'
@@ -695,6 +695,42 @@ test('설정 화면: 테마 칸을 뺀 나머지는 0.27 의 HTML 과 한 자도
   // 테마를 넘기지 않을 때, 그리고 패널이 기본 테마에서 넘기는 것(빈 테마 칸, 지금까지의 담이)일 때
   assert.equal(digest((args) => settingsHtml(...args)), BASE)
   assert.equal(digest((args) => settingsHtml(...args, { section: '', dams: lookOf(NO_THEME, DEFAULT_PICK, null).dams })), BASE)
+})
+
+test('테마 색으로 되돌리기: 테마에 보고 있는 곳의 색이 있을 때만 견본 줄 맨 앞에 테마 색 단추가 있고, 고른 적이 없으면 그것이 눌려 있다', () => {
+  const html = (view: View, look: ViewLook | undefined, lang: Lang = 'ko') => settingsHtml(null, DEFAULT_ORDER, 'normal', view, null, lang, 'groups', { section: '', dams: PLAIN_DAMS, view: look })
+  const button = /<button type="button" class="th-view"[^>]*>.*?<\/button>/
+  const on = (h: string) => [...h.matchAll(/data-view-color="(\w+)"[^>]*aria-pressed="true"/g)].map((x) => x[1])
+  const old = html(DEFAULT_VIEW, undefined)
+  for (const th of THEMES) {
+    const look = themeView(th)
+    const fresh = html(DEFAULT_VIEW, look)
+    assert.deepEqual(on(fresh), ['theme'], th.id)
+    // 견본 줄의 맨 앞이고, 색은 그 테마의 강조색이다. 이름은 글자로 있다
+    assert.ok(fresh.includes(`<div class="swatches"><button type="button" class="th-view" data-view-color="theme" style="--sw-l:${th.colors.light.accent};--sw-d:${th.colors.dark.accent}" aria-pressed="true"><i></i>테마 색</button><button type="button" class="vsw" data-view-color="cyan"`), th.id)
+    // 이 단추와 청록의 눌림 말고는 테마가 없을 때와 한 자도 다르지 않다
+    assert.equal(fresh.replace(button, '').replace(/(data-view-color="cyan"[^>]*aria-pressed=)"false"/, '$1"true"'), old, th.id)
+    // 색을 골랐으면(청록도, 직접 고른 색도, 0.27 에서 저장한 다른 색도) 테마 색은 눌려 있지 않다
+    const picked = html(pickColor(DEFAULT_VIEW, 'cyan'), look)
+    assert.deepEqual(on(picked), ['cyan'], th.id)
+    assert.equal(picked.replace(button, ''), old, th.id)
+    assert.deepEqual(on(html(parseView({ color: 'pink', strength: 'normal' }), look)), ['pink'])
+    assert.deepEqual(on(html(pickColor(DEFAULT_VIEW, '#ff8800'), look)), [])
+    // 테마 색을 누르면 고른 적이 없는 값으로 돌아가 테마의 색이 보인다. 진하기는 남는다
+    const back = pickColor(pickColor({ color: 'pink', strength: 'strong' }, 'cyan'), 'theme')
+    assert.deepEqual(back, { color: 'cyan', strength: 'strong' })
+    assert.equal(viewVars(viewCss(back, look), 'html:not(.dark)')['--view'], th.colors.light.accent, th.id)
+  }
+  // 기본 테마와 색조가 없는(흑백) 내 그림에는 없다. 색조가 있는 내 그림에는 있다
+  assert.ok(!old.includes('th-view'))
+  assert.equal(html(DEFAULT_VIEW, lookOf(NO_THEME, DEFAULT_PICK, null).view), old)
+  assert.equal(html(DEFAULT_VIEW, lookOf(OWN_THEME, DEFAULT_PICK, { ...OWN, hue: null }).view), old)
+  assert.deepEqual(on(html(DEFAULT_VIEW, lookOf(OWN_THEME, DEFAULT_PICK, { ...OWN, hue: 205 }).view)), ['theme'])
+  // 네 언어의 이름
+  assert.deepEqual(LANGS.map((lang) => /<i><\/i>([^<]+)<\/button>/.exec(html(DEFAULT_VIEW, themeView(theme('snow')), lang))?.[1]), ['Theme color', '테마 색', '主题色', 'テーマの色'])
+  // 패널: 지금 테마의 색을 넘기고, 다시 그리지 않고 눌림만 바꿀 때도 같은 규칙을 쓴다
+  assert.match(panelFile('settings.ts'), /\{ section, dams: look\.dams, view: look\.view \}/)
+  assert.match(panelFile('look.ts'), /const on = swatchOf\(view, look\.view\)\n[^\n]*String\(b\.dataset\.viewColor === on\)/)
 })
 
 test('설정 화면: 테마 칸은 제목 줄 바로 다음에 들어가고, 다른 칸은 그대로다', () => {

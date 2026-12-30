@@ -374,6 +374,10 @@ html.dark .th i span { background-image:var(--im-d); } .th i span.rep { backgrou
 /* 내 그림: 그림은 패널이 <html> 에 두는 --own-pic 으로 부른다 */
 .th i.own, .thumb.own { background-image:var(--own-pic); }
 #set .th-now { margin:0 0 4px; color:var(--chip-fg); }
+/* 보고 있는 곳의 색: 테마의 색으로 되돌리는 단추 (옆의 '직접 고르기'와 같은 모양) */
+#set .th-view { display:inline-flex; align-items:center; gap:4px; padding:1px 8px 1px 2px; background:var(--tab-hover); font-size:11px; color:var(--chip-fg); }
+#set .th-view[aria-pressed="true"] { outline:2px solid var(--chip-fg); outline-offset:1px; } #set .th-view:focus-visible { outline:2px solid var(--orca-ring, #4263EB); outline-offset:1px; }
+.th-view i { width:18px; height:18px; border-radius:50%; background:var(--sw-l); } html.dark .th-view i { background:var(--sw-d); }
 .ownbox { margin-top:8px; }
 .thumb { flex:none; width:34px; height:44px; border-radius:var(--r-in); background:var(--tab-hover) center/cover; }
 #set .ownbox h5 { margin:10px 0 0; font-size:11.5px; } #set .ownbox p { margin:6px 0 0; }

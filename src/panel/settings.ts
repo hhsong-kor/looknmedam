@@ -23,7 +23,7 @@ export function renderChar(): void {
   $('setBtn').setAttribute('aria-expanded', String(setOpen))
   if (!setOpen) return
   const section = themeSectionHtml(pick, new Date().getMonth(), backdrop, lang, ownNote)
-  const html = settingsHtml(custom, order, size, view, prefs, lang, layout, { section, dams: look.dams })
+  const html = settingsHtml(custom, order, size, view, prefs, lang, layout, { section, dams: look.dams, view: look.view })
   if (html === charShown) return // 같은 내용이면 다시 그리지 않는다 (30초 새로 그림·끌어 놓기 표시 유지)
   box.innerHTML = html
   charShown = html
