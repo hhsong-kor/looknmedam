@@ -9,6 +9,13 @@ export function esc(text: string): string {
   return text.replace(/[&<>"']/g, (ch) => `&#${ch.charCodeAt(0)};`)
 }
 
+/** 여럿 가운데 하나를 고르는 버튼 줄 (설정 화면): 버튼마다 data-<name> 에 값을 적고 지금 값에 aria-pressed 를 단다.
+ *  title 을 주면 줄에 그 이름을 단다 (화면 읽기 프로그램이 읽는다) */
+export function choiceHtml<T extends string>(name: string, all: readonly T[], now: T, label: Record<T, string>, title?: string): string {
+  const buttons = all.map((v) => `<button type="button" data-${name}="${v}" aria-pressed="${v === now}">${esc(label[v])}</button>`).join('')
+  return `<div class="sizes"${title ? ` role="group" aria-label="${esc(title)}"` : ''}>${buttons}</div>`
+}
+
 /** 몇 분 전 (now 기준) */
 export function ago(at: number, now: number, lang: Lang): string {
   const m = t(lang)
