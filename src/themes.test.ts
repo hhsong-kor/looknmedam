@@ -7,10 +7,11 @@ import { assert, test } from 'orca/testing'
 import type { Backdrop } from './backdrop'
 import { DAM } from './characters'
 import { blend, contrast, rgbOf, type Rgb } from './color'
-import { artOf, CHIP_TEXT, DEFAULT_VIEW, folderArtOf, PLAIN_DAMS, settingsHtml, VIEW_BASE, VIEW_COLORS, viewCss, type Mode, type View } from './custom'
+import { artOf, CHIP_TEXT, DEFAULT_VIEW, folderArtOf, PLAIN_DAMS, settingsHtml, SIZES, VIEW_BASE, VIEW_COLORS, viewCss, type CustomArt, type Mode, type Prefs, type Size, type View } from './custom'
+import { LIST_LAYOUTS, type ListLayout } from './groups'
 import { MESSAGES, t, type Lang } from './i18n'
 import { STYLE } from './panel/style'
-import { DEFAULT_ORDER, type Row } from './sessions'
+import { DEFAULT_ORDER, type Kind, type Row } from './sessions'
 import {
   ASSETS, bottomDip, BOW_EDGE, decorRoom, DEFAULT_PICK, fallOn, finishedNow, fitFor, flights, kindsOf, lookOf, NO_THEME, OWN_THEME, parsePick, pickTheme, seasonOf, shownTheme,
   themeCss, themeIds, themeName, themeOf, THEMES, themeSectionHtml, themeVars, themeView, toggleFall, toggleSeason, type Pick, type Theme
@@ -583,10 +584,31 @@ test('패널 CSS: 0.27 의 글자는 한 자도 바뀌지 않았고, 그 뒤에 
   for (const sel of selectors) for (const one of sel.split(',')) assert.match(one.trim(), NEW, one)
 })
 
-test('설정 화면: 테마 칸은 제목 줄 바로 다음에 들어가고, 나머지는 지금까지와 같다', () => {
+/** 설정 화면의 여러 모습 (테마 칸 없이): 언어 넷 × 캐릭터 크기 여섯 × 목록 모양 둘 × (넣은 그림, 순서, 보고 있는 곳 색, 보관·알림) 셋 */
+function settingsCases(): (readonly [CustomArt | null, readonly Kind[], Size, View, Prefs | null, Lang, ListLayout])[] {
+  const PNG = 'data:image/png;base64,iVBORw0KGgo='
+  const looks: (readonly [CustomArt | null, readonly Kind[], View, Prefs | null])[] = [
+    [null, DEFAULT_ORDER, DEFAULT_VIEW, null],
+    [{ all: PNG }, [...DEFAULT_ORDER].reverse(), { color: 'pink', strength: 'strong' }, { keepDays: 7, notifyWaiting: true, notifyDone: false, seenByViewing: true }],
+    [{ waiting: PNG, done: PNG, folder: PNG }, DEFAULT_ORDER, { color: '#ff8800', strength: 'soft' }, { keepDays: 0, notifyWaiting: false, notifyDone: true, seenByViewing: false }]
+  ]
+  return LANGS.flatMap((lang) => SIZES.flatMap((size) => LIST_LAYOUTS.flatMap((layout) => looks.map(([custom, order, view, prefs]) => [custom, order, size, view, prefs, lang, layout] as const))))
+}
+
+test('설정 화면: 테마 칸을 뺀 나머지는 0.27 의 HTML 과 한 자도 다르지 않다', () => {
+  // 0.27.0(bef2894)의 settingsHtml 을 아래 144가지로 불러 이은 것(2,525,250자)의 해시. 다른 칸의 HTML 을 바꾸면 여기서 걸린다
+  const BASE = '460d0aeab65fc37a01fce2e2f50cc9608b34be4bca9eb6e8faf1a057e81eaf7d'
+  const cases = settingsCases()
+  assert.equal(cases.length, 144)
+  const digest = (html: (args: (typeof cases)[number]) => string): string => cases.reduce((hash, args) => hash.update(html(args)), createHash('sha256')).digest('hex')
+  // 테마를 넘기지 않을 때, 그리고 패널이 기본 테마에서 넘기는 것(빈 테마 칸, 지금까지의 담이)일 때
+  assert.equal(digest((args) => settingsHtml(...args)), BASE)
+  assert.equal(digest((args) => settingsHtml(...args, { section: '', dams: lookOf(NO_THEME, DEFAULT_PICK, null).dams })), BASE)
+})
+
+test('설정 화면: 테마 칸은 제목 줄 바로 다음에 들어가고, 다른 칸은 그대로다', () => {
   const args = [null, DEFAULT_ORDER, 'normal', DEFAULT_VIEW, null, 'ko', 'groups'] as const
   const before = settingsHtml(...args)
-  assert.equal(settingsHtml(...args, { section: '', dams: PLAIN_DAMS }), before)
   const section = themeSectionHtml(DEFAULT_PICK, JAN, null, 'ko')
   const after = settingsHtml(...args, { section, dams: PLAIN_DAMS })
   const head = before.slice(0, before.indexOf('</div>') + 6)
