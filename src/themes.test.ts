@@ -6,15 +6,15 @@ import { existsSync } from 'node:fs'
 import { assert, test } from 'orca/testing'
 import type { Backdrop } from './backdrop'
 import { DAM } from './characters'
-import { blend, contrast, rgbOf, type Rgb } from './color'
-import { artOf, CHIP_TEXT, DEFAULT_VIEW, folderArtOf, PLAIN_DAMS, settingsHtml, SIZES, VIEW_BASE, VIEW_COLORS, viewCss, type CustomArt, type Mode, type Prefs, type Size, type View } from './custom'
+import { blend, contrast, hexOf, rgbOf, type Rgb } from './color'
+import { artOf, CHIP_TEXT, DEFAULT_VIEW, folderArtOf, MODE_ROOT, PLAIN_DAMS, settingsHtml, SIZES, VIEW_BASE, VIEW_COLORS, viewCss, type CustomArt, type Mode, type Prefs, type Size, type View } from './custom'
 import { LIST_LAYOUTS, type ListLayout } from './groups'
 import { MESSAGES, t, type Lang } from './i18n'
 import { STYLE } from './panel/style'
 import { DEFAULT_ORDER, type Kind, type Row } from './sessions'
 import {
   ASSETS, bottomDip, BOW_EDGE, decorRoom, DEFAULT_PICK, fallOn, finishedNow, fitFor, flights, kindsOf, lookOf, NO_THEME, OWN_THEME, parsePick, pickTheme, seasonOf, shownTheme,
-  themeCss, themeIds, themeName, themeOf, THEMES, themeSectionHtml, themeVars, themeView, toggleFall, toggleSeason, type Pick, type Theme
+  themeCss, themeIds, themeName, themeOf, THEMES, themeSectionHtml, themeVars, themeView, toggleFall, toggleSeason, type Palette, type Pick, type Theme
 } from './themes'
 
 const LANGS: Lang[] = ['en', 'ko', 'zh', 'ja']
@@ -84,29 +84,37 @@ const declarations = (css: string, selector: string): Record<string, string> => 
 /** 테마가 바꾸지 않는 색: 상태 색과 그 색에서 나온 것들 */
 const STATE_VARS = ['--wait', '--wait-fg', '--wait-glow', '--done', '--done-fg', '--work-fg', '--idle', '--stop', '--stop-fg', '--ok-bg', '--pv-bg', '--pv-fg', '--fd-ink']
 
-test('테마의 색 변수는 색 열다섯에서 만든다. 상태 색은 어느 테마도 바꾸지 않는다', () => {
-  const p = theme('sakura').colors.light
-  const v = themeVars(p, 'light')
-  assert.equal(v['--orca-background'], p.bg)
-  assert.equal(v['--chip'], p.chip)
-  assert.equal(v['--chip-fg'], p.text)
-  assert.equal(v['--muted'], p.muted)
-  assert.equal(v['--bar-fg'], p.barText)
-  assert.equal(v['--tab-on-fg'], p.tabOnText)
-  assert.equal(v['--pj-bg'], p.button)
-  assert.equal(v['--cl-open-fg'], p.buttonText)
-  assert.equal(v['--fd'], p.folder)
-  assert.match(v['--chip-hover'], HEX) // 칩 색에 강조색을 5% 섞은 색
-  assert.notEqual(v['--chip-hover'], p.chip)
-  assert.equal(v['--tab-hover'], `rgba(${rgbOf(p.accent).join(',')},0.08)`)
-  assert.equal(themeVars(theme('sakura').colors.dark, 'dark')['--shadow'], '0 2px 8px rgba(0,0,0,.2)')
+/** 색 변수 스물둘이 어느 색에서 오는가 (themeVars 의 약속). 이름이면 그 색 그대로, 함수면 그 색에서 만든 값이다 */
+const SOURCES: Record<string, keyof Palette | ((p: Palette, mode: Mode) => string)> = {
+  '--orca-background': 'bg', '--orca-foreground': 'text', '--orca-muted-foreground': 'muted',
+  '--chip': 'chip', '--chip-hover': (p) => hexOf(blend(rgbOf(p.chip), rgbOf(p.accent), 0.05)), '--chip-fg': 'text', '--muted': 'muted', '--chip-border': 'chipBorder',
+  '--shadow': (p, mode) => (mode === 'dark' ? '0 2px 8px rgba(0,0,0,.2)' : `0 1px 3px rgba(${rgbOf(p.text).join(',')},0.07)`),
+  '--bar': 'bar', '--bar-fg': 'barText', '--tab-on': 'tabOn', '--tab-on-fg': 'tabOnText', '--tab-on-shadow': () => 'none', '--tab-hover': (p) => `rgba(${rgbOf(p.accent).join(',')},0.08)`,
+  '--pj-bg': 'button', '--pj-fg': 'buttonText', '--cl-open-bg': 'button', '--cl-open-fg': 'buttonText',
+  '--fd': 'folder', '--fd-back': 'folderBack', '--fd-line': 'folderLine'
+}
+
+test('테마의 색 변수 스물둘은 저마다 정해진 색에서 온다. 상태 색은 어느 테마도 바꾸지 않는다', () => {
+  assert.equal(Object.keys(SOURCES).length, 22)
   for (const th of THEMES)
     for (const mode of MODES) {
-      const vars = themeVars(th.colors[mode], mode)
+      const p = th.colors[mode]
+      const vars = themeVars(p, mode)
+      assert.deepEqual(Object.keys(vars).sort(), Object.keys(SOURCES).sort(), `${th.id} ${mode}`)
+      for (const [name, from] of Object.entries(SOURCES)) assert.equal(vars[name], typeof from === 'function' ? from(p, mode) : p[from], `${th.id} ${mode} ${name}`)
       for (const name of STATE_VARS) assert.ok(!(name in vars), `${th.id} ${name}`)
       // 패널 CSS 에 있는 변수만 덮는다 (오타로 새 변수를 만들지 않았다)
       for (const name of Object.keys(vars)) assert.ok(name.startsWith('--orca-') || STYLE.includes(`${name}:`), `${th.id} ${name}`)
     }
+  // 벚꽃의 밝은 모드는 값을 그대로 적어 둔다 (위의 표와 구현이 함께 틀려도 걸리게)
+  assert.deepEqual(themeVars(theme('sakura').colors.light, 'light'), {
+    '--orca-background': '#FFFBFC', '--orca-foreground': '#422F3C', '--orca-muted-foreground': '#79606F',
+    '--chip': '#FBF2F5', '--chip-hover': '#F6EAEE', '--chip-fg': '#422F3C', '--muted': '#79606F', '--chip-border': '#EAD9E1',
+    '--shadow': '0 1px 3px rgba(66,47,60,0.07)',
+    '--bar': '#F5EAF0', '--bar-fg': '#634B5A', '--tab-on': '#FFFFFF', '--tab-on-fg': '#573C4D', '--tab-on-shadow': 'none', '--tab-hover': 'rgba(148,84,113,0.08)',
+    '--pj-bg': '#F6E2EB', '--pj-fg': '#814664', '--cl-open-bg': '#F6E2EB', '--cl-open-fg': '#814664',
+    '--fd': '#F3CBD6', '--fd-back': '#D9A2B6', '--fd-line': '#905D73'
+  })
 })
 
 test('테마 CSS: 색은 <body> 아래에서만 덮고 (<html> 의 Orca 변수는 그대로), 밝게·어둡게 두 벌이다', () => {
@@ -172,8 +180,16 @@ const FIXED = {
 }
 const INK = '#1C1200'
 const ratio = (a: string | Rgb, b: string | Rgb): number => contrast(typeof a === 'string' ? rgbOf(a) : a, typeof b === 'string' ? rgbOf(b) : b)
-const each = (run: (th: Theme, mode: Mode, at: string) => void): void => {
-  for (const th of THEMES) for (const mode of MODES) run(th, mode, `${th.id} ${mode}`)
+/** 그 테마·모드의 화면에 쓰이는 색 변수. 테마 CSS 에서 읽는다: 대비는 색 자료가 아니라 만들어져 화면에 들어가는 이 값으로 계산한다 */
+const shown = (th: Theme, mode: Mode): Record<string, string> => declarations(themeCss(th), `${MODE_ROOT[mode]} body`)
+/** 반투명한 색('rgba(r,g,b,a)')을 바탕색 위에 얹은 색 */
+const over = (bg: string, rgba: string): Rgb => {
+  const [r, g, b, a] = (/^rgba\((\d+),(\d+),(\d+),([\d.]+)\)$/.exec(rgba) ?? []).slice(1).map(Number)
+  assert.ok(a > 0 && a < 1, rgba)
+  return blend(rgbOf(bg), [r, g, b], a)
+}
+const each = (run: (th: Theme, mode: Mode, at: string, v: Record<string, string>) => void): void => {
+  for (const th of THEMES) for (const mode of MODES) run(th, mode, `${th.id} ${mode}`, shown(th, mode))
 }
 const atLeast = (got: number, need: number, what: string): void => assert.ok(got >= need, `${what}: ${got.toFixed(2)} < ${need.toFixed(2)}`)
 
@@ -186,66 +202,61 @@ test('위에서 쓰는 고정 색은 패널 CSS 의 값과 같다', () => {
   }
 })
 
-test('대비: 글자와 흐린 글자는 칩·가리킨 칩·바탕 위에서 4.5:1 이상', () => each((th, mode, at) => {
-  const p = th.colors[mode]
-  const hover = themeVars(p, mode)['--chip-hover']
+test('대비: 글자와 흐린 글자는 칩·가리킨 칩·바탕 위에서 4.5:1 이상', () => each((_th, _mode, at, v) => {
   // 설정 화면의 줄과 가리킨 탭·폴더 줄은 바탕에 강조색을 8% 얹는다 (--tab-hover)
-  const hoverRow = blend(rgbOf(p.bg), rgbOf(p.accent), 0.08)
-  for (const [name, fg] of [['글자', p.text], ['흐린 글자', p.muted]] as const)
-    for (const [where, bg] of [['칩', p.chip], ['가리킨 칩', hover], ['바탕', p.bg], ['가리킨 줄', hoverRow]] as const) atLeast(ratio(fg, bg), 4.5, `${at} ${name}/${where}`)
+  const hoverRow = over(v['--orca-background'], v['--tab-hover'])
+  for (const [name, fg] of [['글자', v['--chip-fg']], ['흐린 글자', v['--muted']], ['바탕의 글자', v['--orca-foreground']], ['바탕의 흐린 글자', v['--orca-muted-foreground']]] as const)
+    for (const [where, bg] of [['칩', v['--chip']], ['가리킨 칩', v['--chip-hover']], ['바탕', v['--orca-background']], ['가리킨 줄', hoverRow]] as const) atLeast(ratio(fg, bg), 4.5, `${at} ${name}/${where}`)
 }))
 
-test('대비: 탭 바와 켜진 탭, 맨 위 버튼·닫은 세션·책갈피의 글자, 버튼은 4.5:1 이상', () => each((th, mode, at) => {
-  const p = th.colors[mode]
+test('대비: 탭 바와 켜진 탭, 맨 위 버튼·닫은 세션·책갈피의 글자, 버튼은 4.5:1 이상', () => each((_th, mode, at, v) => {
   const f = FIXED[mode]
-  atLeast(ratio(p.barText, p.bar), 4.5, `${at} 탭`)
-  atLeast(ratio(p.barText, blend(rgbOf(p.bar), rgbOf(p.accent), 0.08)), 4.5, `${at} 가리킨 탭`)
-  atLeast(ratio(p.tabOnText, p.tabOn), 4.5, `${at} 켜진 탭`)
-  atLeast(ratio(p.barText, p.bg), 4.5, `${at} 바탕 위의 버튼 글자`)
-  atLeast(ratio(p.barText, p.chip), 4.5, `${at} 책갈피 줄의 글자`)
-  atLeast(ratio(p.buttonText, p.button), 4.5, `${at} 버튼`)
+  atLeast(ratio(v['--bar-fg'], v['--bar']), 4.5, `${at} 탭`)
+  atLeast(ratio(v['--bar-fg'], over(v['--bar'], v['--tab-hover'])), 4.5, `${at} 가리킨 탭`)
+  atLeast(ratio(v['--tab-on-fg'], v['--tab-on']), 4.5, `${at} 켜진 탭`)
+  atLeast(ratio(v['--bar-fg'], v['--orca-background']), 4.5, `${at} 바탕 위의 버튼 글자`)
+  atLeast(ratio(v['--bar-fg'], v['--chip']), 4.5, `${at} 책갈피 줄의 글자`)
+  atLeast(ratio(v['--pj-fg'], v['--pj-bg']), 4.5, `${at} 버튼`)
+  atLeast(ratio(v['--cl-open-fg'], v['--cl-open-bg']), 4.5, `${at} 닫은 세션의 다시 열기`)
   // 멈춤 칩의 ✓ 는 버튼 글자색(--pj-fg)을 옅은 받침(--ok-bg) 위에 쓴다
-  atLeast(ratio(p.buttonText, blend(rgbOf(p.chip), f.ok, f.okShare)), 4.5, `${at} 멈춤 칩의 ✓`)
+  atLeast(ratio(v['--pj-fg'], blend(rgbOf(v['--chip']), f.ok, f.okShare)), 4.5, `${at} 멈춤 칩의 ✓`)
 }))
 
-test('대비: 상태 글자색은 테마의 칩과 바탕 위에서 기본 테마의 칩에서만큼 읽힌다 (4.5 를 넘는 것은 4.5 까지)', () => each((th, mode, at) => {
-  const p = th.colors[mode]
+test('대비: 상태 글자색은 테마의 칩과 바탕 위에서 기본 테마의 칩에서만큼 읽힌다 (4.5 를 넘는 것은 4.5 까지)', () => each((_th, mode, at, v) => {
   const f = FIXED[mode]
   const plain = VIEW_BASE[mode]['--chip']
   for (const [name, fg] of [['승인', f.waitFg], ['완료', f.doneFg], ['작업 중', f.workFg], ['멈춤', f.stopFg]] as const) {
     const need = Math.min(4.5, ratio(fg, plain))
-    atLeast(ratio(fg, p.chip), need, `${at} ${name}/칩`)
-    atLeast(ratio(fg, p.bg), need, `${at} ${name}/바탕`) // 완료 모두 확인, 내 그림 안내
+    atLeast(ratio(fg, v['--chip']), need, `${at} ${name}/칩`)
+    atLeast(ratio(fg, v['--orca-background']), need, `${at} ${name}/바탕`) // 완료 모두 확인, 내 그림 안내
   }
-  atLeast(ratio(f.doneFg, blend(rgbOf(p.chip), f.ok, f.okShare)), Math.min(4.5, ratio(f.doneFg, blend(rgbOf(plain), f.ok, f.okShare))), `${at} 완료 칩의 ✓`)
-  atLeast(ratio(f.pvFg, blend(rgbOf(p.chip), rgbOf(f.pv), f.pvShare)), 4.5, `${at} 승인 미리보기`)
+  atLeast(ratio(f.doneFg, blend(rgbOf(v['--chip']), f.ok, f.okShare)), Math.min(4.5, ratio(f.doneFg, blend(rgbOf(plain), f.ok, f.okShare))), `${at} 완료 칩의 ✓`)
+  atLeast(ratio(f.pvFg, blend(rgbOf(v['--chip']), rgbOf(f.pv), f.pvShare)), 4.5, `${at} 승인 미리보기`)
 }))
 
-test('대비: 상태 알약의 글자는 기본 테마의 알약에서만큼 읽힌다. 밝은 모드는 알약을 흰 바탕에 물들인 색으로 칠한다', () => each((th, mode, at) => {
-  const p = th.colors[mode]
+test('대비: 상태 알약의 글자는 기본 테마의 알약에서만큼 읽힌다. 밝은 모드는 알약을 흰 바탕에 물들인 색으로 칠한다', () => each((th, mode, at, v) => {
   const f = FIXED[mode]
   const css = themeCss(th)
   const rule = 'html:not(.dark) .gc>span{background:color-mix(in srgb,var(--pc,var(--idle)) 16%,#fff)}'
   assert.ok(css.includes(rule))
   assert.ok(!css.includes('html.dark .gc>span'))
   // 알약의 바탕: 밝은 모드는 흰색, 어두운 모드는 테마의 바탕에 상태 색을 16% 섞는다
-  const under = mode === 'light' ? '#FFFFFF' : p.bg
+  const under = mode === 'light' ? '#FFFFFF' : v['--orca-background']
   for (const [name, fg, color] of [['승인', f.waitFg, f.wait], ['멈춤', f.stopFg, f.stop], ['완료', f.doneFg, f.done], ['작업 중', f.workFg, f.workFg]] as const)
     atLeast(ratio(fg, blend(rgbOf(under), rgbOf(color), 0.16)), Math.min(4.5, ratio(fg, blend(rgbOf(f.page), rgbOf(color), 0.16))), `${at} ${name} 알약`)
-  atLeast(ratio(p.muted, blend(rgbOf(under), rgbOf(f.idle), 0.16)), 4.5, `${at} 확인함 알약`)
+  atLeast(ratio(v['--muted'], blend(rgbOf(under), rgbOf(f.idle), 0.16)), 4.5, `${at} 확인함 알약`)
 }))
 
-test('대비: 봇 폴더 앞면의 bot 글자와 이름 앞 bot 표시는 테마의 폴더 색 위에서 4.5:1 이상', () => each((th, mode, at) => {
-  atLeast(ratio(INK, th.colors[mode].folder), 4.5, `${at} bot`)
+test('대비: 봇 폴더 앞면의 bot 글자와 이름 앞 bot 표시는 테마의 폴더 색 위에서 4.5:1 이상', () => each((_th, _mode, at, v) => {
+  atLeast(ratio(INK, v['--fd']), 4.5, `${at} bot`)
 }))
 
-test('책갈피 리본은 어느 테마의 칩 위에서도 구분된다: 리본 색이나 가장자리 선이 칩과 3:1 이상', () => each((th, mode, at) => {
-  const p = th.colors[mode]
+test('책갈피 리본은 어느 테마의 칩 위에서도 구분된다: 리본 색이나 가장자리 선이 칩과 3:1 이상', () => each((th, mode, at, v) => {
   const css = themeCss(th)
   // 밝은 모드에서만 가장자리에 짙은 분홍 선을 긋는다 (벚꽃의 분홍 칩 위에서도 보이게)
   assert.ok(css.includes(`html:not(.dark) .rb svg [fill^="url"]{stroke:${BOW_EDGE};`))
-  const fill = Math.min(ratio('#F0709B', p.chip), ratio('#E8578A', p.chip))
-  atLeast(mode === 'light' ? Math.max(fill, ratio(BOW_EDGE, p.chip)) : fill, 3, `${at} 리본`)
+  const fill = Math.min(ratio('#F0709B', v['--chip']), ratio('#E8578A', v['--chip']))
+  atLeast(mode === 'light' ? Math.max(fill, ratio(BOW_EDGE, v['--chip'])) : fill, 3, `${at} 리본`)
 }))
 
 /** viewCss 결과에서 그 선택자의 변수들 */
@@ -273,11 +284,10 @@ test('보고 있는 곳의 색: 사용자가 색을 고르지 않았으면 테�
 test('물든 칩의 글자 대비는 테마의 칩 색으로 계산한다: 이름(눈)은 물든 칩·다른 탭 뒤 칩·바탕에서 4.5:1 이상, 칩 안의 글자는 물들지 않은 칩보다 낮아지지 않는다', () => {
   const views: View[] = [...VIEW_COLORS.map((color) => ({ color })), { color: '#e64980' }, { color: '#ff8800' }, { color: '#0000ff' }, { color: '#ffd43b' }, { color: '#808080' }]
     .flatMap(({ color }) => (['soft', 'normal', 'strong'] as const).map((strength) => ({ color, strength })))
-  each((th, mode, at) => {
-    const root = mode === 'light' ? 'html:not(.dark)' : 'html.dark'
+  each((th, mode, at, vars) => {
+    const root = MODE_ROOT[mode]
     const base = { ...VIEW_BASE[mode], ...themeView(th)[mode].base }
     // 대비 계산의 바탕이 테마 CSS 의 값과 같다
-    const vars = themeVars(th.colors[mode], mode)
     for (const k of ['--chip', '--chip-hover', '--chip-fg', '--muted', '--pj-fg'] as const) assert.equal(base[k], vars[k], `${at} ${k}`)
     for (const view of views) {
       const css = viewCss(view, themeView(th))
@@ -286,7 +296,7 @@ test('물든 칩의 글자 대비는 테마의 칩 색으로 계산한다: 이�
       const plain = [rgbOf(base['--chip']), rgbOf(base['--chip-hover'])]
       const tint = plain.map((c) => blend(c, rgbOf(v['--view']), pct))
       const what = `${at} ${view.color} ${view.strength}`
-      for (const bg of [...tint, ...plain, rgbOf(th.colors[mode].bg)]) atLeast(ratio(v['--view-fg'], bg), 4.5, `${what} 이름`)
+      for (const bg of [...tint, ...plain, rgbOf(vars['--orca-background'])]) atLeast(ratio(v['--view-fg'], bg), 4.5, `${what} 이름`)
       const chip = viewVars(css, `${root} .chip.here:not(.behind)`)
       for (const k of CHIP_TEXT) for (const i of [0, 1]) atLeast(ratio(chip[k], tint[i]), Math.min(4.5, ratio(base[k], plain[i])) - 0.01, `${what} ${k}`)
     }
