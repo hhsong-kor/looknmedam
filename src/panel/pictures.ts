@@ -4,30 +4,30 @@ import { gifDataUrl, isGif, movingWebp, parseGif, type Gif } from '../gif'
 
 const SIZE = PICTURE_PX
 
-/** 그림을 가운데 정사각형으로 잘라 한 변 px 인 canvas 에 그린다 */
-function squareCanvas(pic: CanvasImageSource, w: number, h: number, px: number): HTMLCanvasElement {
-  const { sx, sy, size } = coverCrop(w, h)
+/** 그 크기의 새 canvas 에 곱게 줄여 그린다 */
+function drawOn(width: number, height: number, draw: (ctx: CanvasRenderingContext2D) => void): HTMLCanvasElement {
   const canvas = document.createElement('canvas')
-  canvas.width = canvas.height = px
+  canvas.width = width
+  canvas.height = height
   const ctx = canvas.getContext('2d')
   if (!ctx) throw new Error('canvas')
   ctx.imageSmoothingQuality = 'high'
-  ctx.drawImage(pic, sx, sy, size, size, 0, 0, px, px)
+  draw(ctx)
   return canvas
+}
+
+/** 그림을 가운데 정사각형으로 잘라 한 변 px 인 canvas 에 그린다 */
+function squareCanvas(pic: CanvasImageSource, w: number, h: number, px: number): HTMLCanvasElement {
+  const { sx, sy, size } = coverCrop(w, h)
+  return drawOn(px, px, (ctx) => ctx.drawImage(pic, sx, sy, size, size, 0, 0, px, px))
 }
 
 /** 그림을 자르지 않고 비율대로 줄여 긴 쪽이 px 인 canvas 에 그린다 (폴더 속 그림).
  *  square 면 한 변 px 인 정사각형의 가운데에 넣고 남는 곳은 투명하게 둔다 (움직이는 WebP 는 장면이 정사각형이어야 한다) */
 function wholeCanvas(pic: CanvasImageSource, w: number, h: number, px: number, square = false): HTMLCanvasElement {
   const size = containSize(w, h, px)
-  const canvas = document.createElement('canvas')
-  canvas.width = square ? px : size.w
-  canvas.height = square ? px : size.h
-  const ctx = canvas.getContext('2d')
-  if (!ctx) throw new Error('canvas')
-  ctx.imageSmoothingQuality = 'high'
-  ctx.drawImage(pic, 0, 0, w, h, Math.round((canvas.width - size.w) / 2), Math.round((canvas.height - size.h) / 2), size.w, size.h)
-  return canvas
+  const [width, height] = square ? [px, px] : [size.w, size.h]
+  return drawOn(width, height, (ctx) => ctx.drawImage(pic, 0, 0, w, h, Math.round((width - size.w) / 2), Math.round((height - size.h) / 2), size.w, size.h))
 }
 
 function readDataUrl(file: File): Promise<string> {

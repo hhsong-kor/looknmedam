@@ -4,6 +4,7 @@ import { anyOpen, fitCounts, groupRows, nameFits, patchList, SHAPE_CLASSES, tipA
 import { pinnedKeys } from '../pins'
 import { sortRows } from '../sessions'
 import { $, fromHtml } from './dom'
+import { dataSelector } from './focus'
 import { foldMem, folds, order } from './look'
 import { state } from './state'
 
@@ -41,7 +42,7 @@ export function setList(items: readonly Entry[]): void {
     insertBefore: (el, at) => void list.insertBefore(el, at),
     patch: patchHead
   })
-  if (opening !== undefined) list.querySelector(`[data-open="${CSS.escape(opening)}"]`)?.classList.add('opening')
+  if (opening !== undefined) list.querySelector(dataSelector('open', opening))?.classList.add('opening')
 }
 
 /** 묶음 머리 줄의 상태 개수를 폴더 이름이 다 보이는 가장 넉넉한 모양으로 맞춘다

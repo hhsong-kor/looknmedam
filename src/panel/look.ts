@@ -1,36 +1,31 @@
 // 목록이 보이는 모양의 설정: 순서, 캐릭터 크기, 보고 있는 곳의 색, 목록 모양과 접힌 묶음.
-// 값마다 읽기(load)·화면에 쓰기(use)·저장(save)이 있다. 저장은 화면을 먼저 바꾼 다음에 한다
-import { compactList, DEFAULT_VIEW, parseSize, parseView, pickValue, SIZE_KEY, sizeVars, VIEW_COLORS, VIEW_KEY, viewCss, type Size, type View } from '../custom'
+// 값마다 화면에 쓰는 일(use)이 있고, 읽기(load)와 저장(save)은 storedSetting 이 맡는다. 설정을 하나 더 두려면 같은 모양으로 더한다
+import { compactList, parseSize, parseView, pickValue, SIZE_KEY, sizeVars, VIEW_COLORS, VIEW_KEY, viewCss, type Size, type View } from '../custom'
 import { foldMemory, FOLDS_KEY, latestRead, LAYOUT_KEY, parseFolds, parseLayout, type Folds, type ListLayout } from '../groups'
 import { DEFAULT_ORDER, ORDER_KEY, parseOrder, type Kind } from '../sessions'
 import './dom' // 본 스타일을 먼저 넣는다 (viewStyle 은 그 뒤)
+import { readLocal, readLocalJson, writeLocal } from './local'
 import { render } from './redraw'
+import { plainRead, storedSetting } from './setting'
 
 // ── 순서 ──────────────────────────────────────────────
 
 /** 분류 순서 (사용자가 ⚙ 에서 바꿈) */
 export let order: Kind[] = [...DEFAULT_ORDER]
 
-export async function loadOrder(): Promise<void> {
-  order = parseOrder(await orca.storage.get(ORDER_KEY).catch(() => null))
+function useOrder(v: unknown): void {
+  order = parseOrder(v)
   render()
 }
 
-/** 순서를 바꾸고 저장한다. 화면은 먼저 바꾼다 */
-export async function saveOrder(next: Kind[]): Promise<void> {
-  order = next
-  render()
-  await orca.storage.set(ORDER_KEY, next).catch(() => {})
-}
+/** 다른 설정과 달리, 못 읽으면 지금 순서를 두지 않고 기본 순서로 그린다 */
+export const { load: loadOrder, save: saveOrder } = storedSetting<Kind[]>(ORDER_KEY, useOrder, plainRead({ failed: null }))
 
 // ── 캐릭터 크기 ──────────────────────────────────────────────
 
 /** 칩의 캐릭터 크기 (사용자가 ⚙ 에서 고름). 저장소를 읽기 전에도 지난번 크기로 그리도록 localStorage 에도 둔다 */
 const SIZE_LOCAL_KEY = 'looknmedam.size'
-export let size: Size = 'normal'
-try {
-  size = parseSize(localStorage.getItem(SIZE_LOCAL_KEY))
-} catch {}
+export let size: Size = parseSize(readLocal(SIZE_LOCAL_KEY))
 const applySize = () => {
   for (const [name, value] of Object.entries(sizeVars(size))) document.documentElement.style.setProperty(name, value)
   document.documentElement.classList.toggle('compact', compactList(size))
@@ -40,46 +35,25 @@ applySize()
 function useSize(v: unknown): void {
   size = parseSize(v)
   applySize()
-  try {
-    localStorage.setItem(SIZE_LOCAL_KEY, size)
-  } catch {}
+  writeLocal(SIZE_LOCAL_KEY, size)
   render()
 }
 
-export async function loadSize(): Promise<void> {
-  let saved: unknown
-  try {
-    saved = await orca.storage.get(SIZE_KEY)
-  } catch {
-    return // 저장소를 못 읽으면 지금 크기를 그대로 둔다 (보통으로 되돌리지 않는다)
-  }
-  useSize(saved)
-}
-
-/** 크기를 바꾸고 저장한다. 화면은 먼저 바꾼다 */
-export async function saveSize(next: Size): Promise<void> {
-  useSize(next)
-  await orca.storage.set(SIZE_KEY, next).catch(() => {})
-}
+export const { load: loadSize, save: saveSize } = storedSetting<Size>(SIZE_KEY, useSize)
 
 // ── 보고 있는 곳의 색 ──────────────────────────────────────────────
 
 /** 보고 있는 워크스페이스 색 (#7, 사용자가 ⚙ 에서 고름). 크기처럼 저장소를 읽기 전에도 지난번 색으로 그리도록 localStorage 에도 둔다.
  *  테마별 규칙(viewCss)을 본 스타일 뒤의 <style> 에 넣는다 → Orca 테마를 바꾸면 CSS 가 바로 따른다 */
 const VIEW_LOCAL_KEY = 'looknmedam.view'
-export let view: View = { ...DEFAULT_VIEW }
-try {
-  view = parseView(JSON.parse(localStorage.getItem(VIEW_LOCAL_KEY) ?? 'null'))
-} catch {}
+export let view: View = parseView(readLocalJson(VIEW_LOCAL_KEY))
 const viewStyle = document.createElement('style')
 viewStyle.id = 'viewStyle'
-const applyView = (v: View = view) => {
-  viewStyle.textContent = viewCss(v)
+const applyView = () => {
+  viewStyle.textContent = viewCss(view)
 }
 applyView()
 document.head.append(viewStyle) // 본 스타일 뒤 (같은 우선순위면 뒤가 이긴다)
-/** 이 패널이 색을 바꿀 때마다 늘린다. 그 전에 시작한 저장소 읽기(loadView)는 끝나도 버린다 */
-let viewGen = 0
 /** 직접 고르기 창에서 색을 끄다가 멈추면 저장하는 타이머 */
 let viewSaveTimer: ReturnType<typeof setTimeout> | undefined
 const VIEW_SAVE_MS = 600
@@ -89,9 +63,7 @@ const VIEW_SAVE_MS = 600
 function useView(v: unknown): void {
   view = parseView(v)
   applyView()
-  try {
-    localStorage.setItem(VIEW_LOCAL_KEY, JSON.stringify(view))
-  } catch {}
+  writeLocal(VIEW_LOCAL_KEY, JSON.stringify(view))
   markView()
 }
 
@@ -105,24 +77,11 @@ function markView(): void {
   if (pick && pick.value !== want && document.activeElement !== pick) pick.value = want
 }
 
-export async function loadView(): Promise<void> {
-  const gen = viewGen
-  let saved: unknown
-  try {
-    saved = await orca.storage.get(VIEW_KEY)
-  } catch {
-    return // 저장소를 못 읽으면 지금 색을 그대로 둔다
-  }
-  if (gen !== viewGen) return // 읽는 사이에 이 패널이 색을 바꿨다 (그 저장이 다시 알려 온다)
-  useView(saved)
-}
-
-/** 색을 바꾸고 저장한다. 화면은 먼저 바꾼다 */
-export async function saveView(next: View): Promise<void> {
+const viewSetting = storedSetting<View>(VIEW_KEY, useView, plainRead({ keepOwn: true }))
+export const loadView = viewSetting.load
+export function saveView(next: View): Promise<void> {
   clearTimeout(viewSaveTimer)
-  viewGen++
-  useView(next)
-  await orca.storage.set(VIEW_KEY, view).catch(() => {})
+  return viewSetting.save(next)
 }
 
 // 직접 고르기 (#viewPick): 색을 끄는 동안(input)은 화면에 바로 보이고, 멈추거나(VIEW_SAVE_MS) 고르기를 마치면(change) 저장한다.
@@ -130,7 +89,7 @@ export async function saveView(next: View): Promise<void> {
 document.addEventListener('input', (e) => {
   const el = e.target as HTMLInputElement | null
   if (el?.id !== 'viewPick') return
-  viewGen++
+  viewSetting.reads.drop()
   useView({ color: el.value, strength: view.strength })
   clearTimeout(viewSaveTimer)
   viewSaveTimer = setTimeout(() => void saveView(view), VIEW_SAVE_MS)
@@ -145,39 +104,23 @@ document.addEventListener('change', (e) => {
 /** 목록 모양 (사용자가 ⚙ 에서 고름)과 직접 접거나 펼친 묶음. 크기처럼 저장소를 읽기 전에도 지난번 모양으로 그리도록 localStorage 에도 둔다 */
 const LAYOUT_LOCAL_KEY = 'looknmedam.layout'
 const FOLDS_LOCAL_KEY = 'looknmedam.folds'
-export let layout: ListLayout = 'groups'
+const lastLayout = readLocal(LAYOUT_LOCAL_KEY)
+export let layout: ListLayout = parseLayout(lastLayout)
 /** 지난번 목록 모양을 아는가 (모르면 저장소를 읽을 때까지 기다렸다 그린다) */
-export let layoutKnown = false
-export let folds: Folds = {}
-try {
-  const known = localStorage.getItem(LAYOUT_LOCAL_KEY)
-  layout = parseLayout(known)
-  layoutKnown = known !== null
-  folds = parseFolds(JSON.parse(localStorage.getItem(FOLDS_LOCAL_KEY) ?? 'null'))
-} catch {}
+export const layoutKnown = lastLayout !== null
+export let folds: Folds = parseFolds(readLocalJson(FOLDS_LOCAL_KEY))
 
 function useLayout(v: unknown): void {
   layout = parseLayout(v)
-  try {
-    localStorage.setItem(LAYOUT_LOCAL_KEY, layout)
-  } catch {}
+  writeLocal(LAYOUT_LOCAL_KEY, layout)
   render()
 }
 
-export const layoutReads = latestRead(() => orca.storage.get(LAYOUT_KEY), useLayout)
-
-/** 목록 모양을 바꾸고 저장한다. 화면은 먼저 바꾼다 */
-export async function saveLayout(next: ListLayout): Promise<void> {
-  layoutReads.drop()
-  useLayout(next)
-  await orca.storage.set(LAYOUT_KEY, next).catch(() => {})
-}
+export const { reads: layoutReads, save: saveLayout } = storedSetting<ListLayout>(LAYOUT_KEY, useLayout, latestRead)
 
 function useFolds(next: Folds): void {
   folds = next
-  try {
-    localStorage.setItem(FOLDS_LOCAL_KEY, JSON.stringify(parseFolds(folds)))
-  } catch {}
+  writeLocal(FOLDS_LOCAL_KEY, JSON.stringify(parseFolds(folds)))
   render()
 }
 

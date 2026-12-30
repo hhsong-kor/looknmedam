@@ -6,7 +6,8 @@ import { closedHtml, tabsHtml } from './chips'
 import { isCharacterKey, PREFS_KEY, SIZE_KEY, VIEW_KEY } from './custom'
 import { FOLDS_KEY, focusTargets, LAYOUT_KEY, listEntries, movedHeads, retryRead, settledWithin } from './groups'
 import { isPinKey } from './pins'
-import { $, lang, m, setHtml } from './panel/dom'
+import { $, byData, lang, m, setHtml } from './panel/dom'
+import { focusSelector } from './panel/focus'
 import { fitHeads, fitTabs, focusTab, foldClick, listShown, placeTip, setList } from './panel/list'
 import { foldMem, folds, layout, layoutKnown, layoutReads, loadOrder, loadSize, loadView, order } from './panel/look'
 import { openingPin, openPin, say, togglePin } from './panel/marks'
@@ -39,37 +40,9 @@ function render(): void {
   // 닫혀 있던 책갈피의 줄에 초점이 있는데 그 세션이 다시 나타났으면 그 세션의 줄이나 칩으로
   const again = active?.dataset.again === undefined ? undefined : state.rows.find((r) => r.sessionId === active.dataset.again)
   const chipFocus = active && focusTargets(again ? { open: again.key } : active.dataset, [...state.rows, ...rowsShown], [...listShown.keys()].filter((k) => k.startsWith('head:')).map((k) => k.slice(5)), state.filter)
-  const focusSel = chipFocus
-    ? null
-    : active?.dataset.filter !== undefined
-      ? `[data-filter="${CSS.escape(active.dataset.filter)}"]`
-      : active?.dataset.pick !== undefined
-        ? `[data-pick="${CSS.escape(active.dataset.pick)}"]`
-        : active?.dataset.up !== undefined
-          ? `[data-up="${CSS.escape(active.dataset.up)}"]`
-          : active?.dataset.down !== undefined
-            ? `[data-down="${CSS.escape(active.dataset.down)}"]`
-            : active?.dataset.size !== undefined
-              ? `[data-size="${CSS.escape(active.dataset.size)}"]`
-              : active?.dataset.fold !== undefined
-              ? `[data-fold="${CSS.escape(active.dataset.fold)}"]`
-              : active?.dataset.layout !== undefined
-              ? `[data-layout="${CSS.escape(active.dataset.layout)}"]`
-              : active?.dataset.viewColor !== undefined
-              ? `[data-view-color="${CSS.escape(active.dataset.viewColor)}"]`
-              : active?.dataset.viewStrength !== undefined
-              ? `[data-view-strength="${CSS.escape(active.dataset.viewStrength)}"]`
-              : active?.dataset.keep !== undefined
-                ? `[data-keep="${CSS.escape(active.dataset.keep)}"]`
-                : active?.dataset.toggle !== undefined
-                  ? `[data-toggle="${CSS.escape(active.dataset.toggle)}"]`
-                  : active?.dataset.reopen !== undefined
-                    ? `[data-reopen="${CSS.escape(active.dataset.reopen)}"]`
-                    : active?.dataset.again !== undefined
-                    ? `[data-again="${CSS.escape(active.dataset.again)}"]`
-                    : active?.id ? `#${CSS.escape(active.id)}` : null
+  const focusSel = chipFocus ? null : focusSelector(active)
   const headFocus = active?.dataset.fold
-  const [was, has] = [rowsShown, (name: string, value: string) => document.querySelector<HTMLElement>(`[data-${name}="${CSS.escape(value)}"]`)]
+  const [was, has] = [rowsShown, byData]
   renderChar()
   if (setHtml($('tabs'), tabsHtml(state.counts, state.filter, lang, order))) fitTabs() // 같은 작업 안에서 재어 깜빡이지 않는다
   if (loaded && layoutReady) {

@@ -2,7 +2,7 @@
 import { ISSUE_NEW_URL, issueUrl, osOf } from '../report'
 import { countByCategory } from '../sessions'
 import { releaseUrl } from '../update'
-import { $, lang } from './dom'
+import { $, byData, lang, refocusIfLost } from './dom'
 import { focusTab } from './list'
 import { load, render } from './redraw'
 import { state } from './state'
@@ -52,7 +52,7 @@ export function optimistic(key: string, change: 'seen' | 'hide'): void {
 /** 칩을 누르면 바로 눌림 표시 → 이동. 이동이 안 되면 목록을 다시 받아 원래대로 */
 export async function openSession(key: string): Promise<void> {
   optimistic(key, 'seen')
-  const chip = () => document.querySelector<HTMLElement>(`[data-open="${CSS.escape(key)}"]`)
+  const chip = () => byData('open', key)
   chip()?.classList.add('opening')
   try {
     const { opened } = await orca.plugin.request('session.open', { key })
@@ -86,8 +86,5 @@ export async function reopen(sessionId: string): Promise<void> {
   }
   reopenFailed.add(sessionId)
   render()
-  // 여는 동안 버튼이 막혀 키보드 포커스가 빠졌으면 그 줄의 버튼으로 돌려놓는다
-  if (!document.activeElement || document.activeElement === document.body) {
-    document.querySelector<HTMLElement>(`[data-reopen="${CSS.escape(sessionId)}"]`)?.focus({ preventScroll: true })
-  }
+  refocusIfLost('reopen', sessionId)
 }

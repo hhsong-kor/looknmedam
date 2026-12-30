@@ -1,6 +1,7 @@
 // 책갈피를 꽂고 빼고 연다 (규칙은 src/pins.ts), 패널 아래쪽의 짧은 안내
 import { MAX_PINS, pinOf, withChanges, type PinChange } from '../pins'
-import { $, m } from './dom'
+import { $, byData, m, refocusIfLost } from './dom'
+import { dataSelector } from './focus'
 import { listShown } from './list'
 import { render } from './redraw'
 import { pinChanges, state, usePins } from './state'
@@ -48,7 +49,7 @@ function renderMoving(popped: string | null): void {
     if (from && Math.abs(from.top - top) > 1) el.animate([{ transform: `translateY(${from.top - top}px)` }, { transform: 'none' }], { duration: 320, easing: 'cubic-bezier(.2,.9,.25,1)' })
   }
   if (popped === null) return
-  for (const bow of document.querySelectorAll(`[data-pin="${CSS.escape(popped)}"] i`)) {
+  for (const bow of document.querySelectorAll(`${dataSelector('pin', popped)} i`)) {
     bow.animate([{ transform: 'scale(.3) rotate(-14deg)' }, { transform: 'scale(1.3) rotate(5deg)' }, { transform: 'none' }], { duration: 420, easing: 'ease-out' })
   }
 }
@@ -76,7 +77,7 @@ async function changePin(sessionId: string, change: PinChange): Promise<void> {
 export function togglePin(sessionId: string, from?: HTMLElement | null): void {
   if (!state.pins) return say(m.marksUnread)
   const at = state.pins.findIndex((p) => p.sessionId === sessionId)
-  const refocus = () => document.querySelector<HTMLElement>(`[data-pin="${CSS.escape(sessionId)}"]`)?.focus({ preventScroll: true })
+  const refocus = () => byData('pin', sessionId)?.focus({ preventScroll: true })
   if (at >= 0) {
     const pin = state.pins[at]
     const line = document.activeElement?.closest<HTMLElement>('.mk')
@@ -115,8 +116,5 @@ export async function openPin(sessionId: string): Promise<void> {
   render()
   if (ok) return
   say(m.markOpenFailed)
-  // 여는 동안 버튼이 막혀 키보드 포커스가 빠졌으면 그 줄로 돌려놓는다
-  if (!document.activeElement || document.activeElement === document.body) {
-    document.querySelector<HTMLElement>(`[data-again="${CSS.escape(sessionId)}"]`)?.focus({ preventScroll: true })
-  }
+  refocusIfLost('again', sessionId)
 }

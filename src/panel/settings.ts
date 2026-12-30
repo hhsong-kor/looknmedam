@@ -2,7 +2,7 @@
 import { settingsHtml, parseSize, parseView, stepKeep, TOGGLE_KEYS, type PictureSlot } from '../custom'
 import { parseLayout } from '../groups'
 import { DEFAULT_ORDER, moveKind, type Kind } from '../sessions'
-import { $, lang } from './dom'
+import { $, byData, lang } from './dom'
 import { fitTabs } from './list'
 import { layout, order, saveLayout, saveOrder, saveSize, saveView, size, view } from './look'
 import { loadPrefs, prefs, savePref } from './prefs'
@@ -62,22 +62,18 @@ function closeChar(focusButton: boolean): void {
   restGearTip()
 }
 
-/** ⚙ 와 설정 화면의 누름. 처리했으면 true */
-export function charClick(t: HTMLElement): boolean {
-  if (t.closest('#setBtn')) {
-    if (setOpen) closeChar(false)
-    else openChar()
-    return true
-  }
+/** 누른 버튼에 초점을 둔다. 끝에 닿아 못 누르게 됐으면 반대쪽 버튼에 */
+const focusUsable = (same: HTMLElement | null, other: HTMLElement | null): void => (same && !(same as HTMLButtonElement).disabled ? same : other)?.focus()
+
+/** 보관·알림의 누름 */
+function prefClick(t: HTMLElement): boolean {
   const keep = t.closest<HTMLElement>('[data-keep]')
   if (keep) {
     if (!prefs) return true
     const delta = keep.dataset.keep === '-1' ? -1 : 1
     void savePref('keepDays', stepKeep(prefs.keepDays, delta))
     // 다시 그린 뒤 누른 쪽 버튼에 포커스, 0 에 닿아 못 누르면 반대쪽 버튼
-    const same = document.querySelector<HTMLButtonElement>(`[data-keep="${delta}"]`)
-    const other = document.querySelector<HTMLButtonElement>(`[data-keep="${-delta}"]`)
-    ;(same && !same.disabled ? same : other)?.focus()
+    focusUsable(byData('keep', String(delta)), byData('keep', String(-delta)))
     return true
   }
   const toggle = t.closest<HTMLElement>('[data-toggle]')
@@ -85,18 +81,22 @@ export function charClick(t: HTMLElement): boolean {
     const key = TOGGLE_KEYS.find((k) => k === toggle.dataset.toggle)
     if (!prefs || !key) return true
     void savePref(key, !prefs[key])
-    document.querySelector<HTMLElement>(`[data-toggle="${key}"]`)?.focus()
+    byData('toggle', key)?.focus()
     return true
   }
+  return false
+}
+
+/** 순서·크기·목록 모양·색의 누름 */
+function lookClick(t: HTMLElement): boolean {
   const up = t.closest<HTMLElement>('[data-up]')
   const down = t.closest<HTMLElement>('[data-down]')
   if (up || down) {
-    const kind = (up ?? down)?.dataset[up ? 'up' : 'down'] as Kind
+    const [way, back] = up ? ['up', 'down'] : ['down', 'up']
+    const kind = (up ?? down)?.dataset[way] as Kind
     void saveOrder(moveKind(order, kind, up ? -1 : 1))
     // 옮긴 줄의 같은 버튼에 포커스, 끝에 닿아 못 누르면 반대 버튼
-    const same = document.querySelector<HTMLButtonElement>(`[data-${up ? 'up' : 'down'}="${kind}"]`)
-    const other = document.querySelector<HTMLButtonElement>(`[data-${up ? 'down' : 'up'}="${kind}"]`)
-    ;(same && !same.disabled ? same : other)?.focus()
+    focusUsable(byData(way, kind), byData(back, kind))
     return true
   }
   if (t.id === 'resetOrder') {
@@ -124,10 +124,11 @@ export function charClick(t: HTMLElement): boolean {
     void saveView(parseView({ color: view.color, strength: strength.dataset.viewStrength }))
     return true
   }
-  if (t.id === 'setClose') {
-    closeChar(true)
-    return true
-  }
+  return false
+}
+
+/** 내 그림 칸의 누름 */
+function pictureClick(t: HTMLElement): boolean {
   if (t.id === 'resetDam') {
     void resetDam().then(() => document.querySelector<HTMLElement>('#set [data-pick]')?.focus())
     return true
@@ -140,10 +141,24 @@ export function charClick(t: HTMLElement): boolean {
   const clear = t.closest<HTMLElement>('[data-clear]')
   if (clear) {
     const slot = clear.dataset.clear as PictureSlot
-    void clearSlot(slot).then(() => document.querySelector<HTMLElement>(`[data-pick="${slot}"]`)?.focus())
+    void clearSlot(slot).then(() => byData('pick', slot)?.focus())
     return true
   }
   return false
+}
+
+/** ⚙ 와 설정 화면의 누름. 처리했으면 true */
+export function charClick(t: HTMLElement): boolean {
+  if (t.closest('#setBtn')) {
+    if (setOpen) closeChar(false)
+    else openChar()
+    return true
+  }
+  if (t.id === 'setClose') {
+    closeChar(true)
+    return true
+  }
+  return prefClick(t) || lookClick(t) || pictureClick(t)
 }
 
 document.addEventListener('keydown', (ev) => {
