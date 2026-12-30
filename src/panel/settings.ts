@@ -1,5 +1,5 @@
 // 설정 화면 (⚙): 여닫기, 그리기, 누름
-import { settingsHtml, parseSize, parseView, stepKeep, TOGGLE_KEYS, type PictureSlot } from '../custom'
+import { settingsHtml, parseSize, parseView, pickColor, stepKeep, TOGGLE_KEYS, type PictureSlot } from '../custom'
 import { parseLayout } from '../groups'
 import { DEFAULT_ORDER, moveKind, type Kind } from '../sessions'
 import { fitFor, NO_THEME, parsePick, pickTheme, themeSectionHtml, toggleFall, toggleSeason } from '../themes'
@@ -120,12 +120,12 @@ function lookClick(t: HTMLElement): boolean {
   }
   const colored = t.closest<HTMLElement>('[data-view-color]')
   if (colored) {
-    void saveView(parseView({ color: colored.dataset.viewColor, strength: view.strength }))
+    void saveView(pickColor(view, colored.dataset.viewColor))
     return true
   }
   const strength = t.closest<HTMLElement>('[data-view-strength]')
   if (strength) {
-    void saveView(parseView({ color: view.color, strength: strength.dataset.viewStrength }))
+    void saveView(parseView({ ...view, strength: strength.dataset.viewStrength }))
     return true
   }
   return false

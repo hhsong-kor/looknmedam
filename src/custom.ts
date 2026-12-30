@@ -179,8 +179,10 @@ export const VIEW_COLORS = ['cyan', 'blue', 'violet', 'pink', 'orange', 'yellow'
 export type ViewColor = (typeof VIEW_COLORS)[number]
 export const STRENGTHS = ['soft', 'normal', 'strong'] as const
 export type Strength = (typeof STRENGTHS)[number]
-/** color: 프리셋 이름, 또는 직접 고른 색 '#rrggbb'(소문자) */
-export type View = { color: ViewColor | string; strength: Strength }
+/** color: 프리셋 이름, 또는 직접 고른 색 '#rrggbb'(소문자).
+ *  picked: 사용자가 색을 직접 골랐다 (견본을 누르거나 직접 고르기 창에서). 기본 색인 청록을 눌러 고른 것과 한 번도 고르지 않은 것을 가른다:
+ *  고르지 않았을 때만 패널 테마의 색을 쓴다 (viewCss). 0.27 까지 저장된 값에는 이 표시가 없어, 그때의 청록은 고르지 않은 것으로 본다 */
+export type View = { color: ViewColor | string; strength: Strength; picked?: true }
 export const DEFAULT_VIEW: View = { color: 'cyan', strength: 'normal' }
 
 /** 테마별 [배경에 섞는 색, 눈·이름 글자색]. 청록은 0.16 까지의 값, 나머지는 Open Color (밝게 7·9번, 어둡게 4·3번).
@@ -223,7 +225,7 @@ const MARGIN = 0.05 // 브라우저가 섞은 색을 반올림해도 기준 아�
 
 /** 패널 테마(themes.ts)가 보고 있는 곳의 색에 주는 것, 모드마다.
  *  base: 테마가 바꾼 칩 배경·글자색 (대비를 이 색으로 계산한다). bg: 패널 바탕 (보고 있는 폴더의 이름이 그 위에 놓인다).
- *  accent·mix: 테마의 [섞는 색, 글자색]과 진하기 '보통'의 섞는 양(%). 사용자가 색을 고르지 않았을 때(기본값)만 쓴다 */
+ *  accent·mix: 테마의 [섞는 색, 글자색]과 진하기 '보통'의 섞는 양(%). 사용자가 색을 한 번도 고르지 않았을 때만 쓴다 */
 export type ViewLook = Record<Mode, { base?: Partial<Record<keyof (typeof VIEW_BASE)[Mode], string>>; bg?: string; accent?: readonly [string, string]; mix?: number }>
 
 /** 한 모드의 규칙 두 개: 뿌리(--view…)와 보고 있는 칩 안의 글자색 */
@@ -250,18 +252,21 @@ export function parseView(v: unknown): View {
   const o = v as Record<string, unknown>
   const color = isViewColor(o.color) ? o.color : typeof o.color === 'string' && HEX.test(o.color) ? o.color.toLowerCase() : DEFAULT_VIEW.color
   const strength = STRENGTHS.find((x) => x === o.strength) ?? DEFAULT_VIEW.strength
-  return { color, strength }
+  return { color, strength, ...(o.picked === true ? { picked: true as const } : {}) }
 }
+
+/** 사용자가 색을 골랐다 (견본, 직접 고르기 창): 그 색으로 바꾸고 골랐다는 표시를 남긴다 */
+export const pickColor = (view: View, color: unknown): View => parseView({ ...view, color, picked: true })
 
 /** 테마별 CSS 규칙. 패널이 본 스타일 뒤에 붙여 --view 변수들과 보고 있는 칩의 글자색을 덮는다 (테마를 바꾸면 CSS 가 바로 따른다).
  *  이름·눈 글자는 고른 색에서 시작해 대비가 모자라면 밝은 테마는 어둡게, 어두운 테마는 밝게 조금씩 옮긴다 (직접 고른 색도 같다).
- *  look: 패널 테마가 바꾼 칩 색과 그 테마의 강조색. 사용자가 색을 골랐으면 그 색이 이기고, 기본값(청록)이면 테마의 색을 쓴다.
- *  어느 쪽이든 글자 대비는 테마의 칩 색에서 계산한다 */
+ *  look: 패널 테마가 바꾼 칩 색과 그 테마의 강조색. 사용자가 색을 골랐으면(청록을 눌러 고른 것도) 그 색이 이기고,
+ *  한 번도 고르지 않았을 때만 테마의 색을 쓴다. 어느 쪽이든 글자 대비는 테마의 칩 색에서 계산한다 */
 export function viewCss(view: View, look?: ViewLook): string {
   const mix = VIEW_MIX[view.strength]
   const pal = isViewColor(view.color) ? VIEW_PALETTE[view.color] : null
   const own = !pal && HEX.test(view.color) ? view.color : null
-  const untouched = view.color === DEFAULT_VIEW.color
+  const untouched = !view.picked && view.color === DEFAULT_VIEW.color
   const rules = (mode: Mode) => {
     const themed = untouched ? look?.[mode] : undefined
     const pair = themed?.accent ?? pal?.[mode] ?? (own ? [own, own] : VIEW_PALETTE.cyan[mode])

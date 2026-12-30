@@ -7,7 +7,7 @@ import { assert, test } from 'orca/testing'
 import type { Backdrop } from './backdrop'
 import { DAM } from './characters'
 import { blend, contrast, hexOf, rgbOf, type Rgb } from './color'
-import { artOf, CHIP_TEXT, DEFAULT_VIEW, folderArtOf, MODE_ROOT, PLAIN_DAMS, settingsHtml, SIZES, VIEW_BASE, VIEW_COLORS, viewCss, type CustomArt, type Mode, type Prefs, type Size, type View } from './custom'
+import { artOf, CHIP_TEXT, DEFAULT_VIEW, folderArtOf, MODE_ROOT, parseView, pickColor, PLAIN_DAMS, settingsHtml, SIZES, VIEW_BASE, VIEW_COLORS, viewCss, type CustomArt, type Mode, type Prefs, type Size, type View } from './custom'
 import { LIST_LAYOUTS, type ListLayout } from './groups'
 import { MESSAGES, t, type Lang } from './i18n'
 import { panelFile } from './panel-source'
@@ -283,6 +283,24 @@ test('보고 있는 곳의 색: 사용자가 색을 고르지 않았으면 테�
   assert.equal(viewVars(viewCss({ color: '#ff8800', strength: 'normal' }, look), 'html.dark')['--view'], '#ff8800')
   // 테마를 주지 않으면 지금까지와 같다
   assert.equal(viewCss(DEFAULT_VIEW, undefined), viewCss(DEFAULT_VIEW))
+})
+
+test('보고 있는 곳의 색: 청록도 견본을 눌러 골랐으면 그 색이 보인다. 한 번도 고르지 않았을 때만 테마의 색을 쓴다', () => {
+  for (const th of THEMES) {
+    const look = themeView(th)
+    const picked = viewCss(pickColor(DEFAULT_VIEW, 'cyan'), look)
+    assert.equal(viewVars(picked, 'html:not(.dark)')['--view'], '#1098AD', th.id)
+    assert.equal(viewVars(picked, 'html.dark')['--view'], '#3BC9DB', th.id)
+    // 섞는 양도 고른 색의 것이다 (테마의 양이 아니다)
+    assert.deepEqual(['html:not(.dark)', 'html.dark'].map((root) => viewVars(picked, root)['--view-mix']), ['20%', '24%'], th.id)
+    // 전부터 저장돼 있던 청록에는 골랐다는 표시가 없다 → 고르지 않은 것으로 보고 테마의 색을 쓴다 (진하기만 바꾼 값도 같다)
+    for (const stored of [{ color: 'cyan', strength: 'normal' }, { color: 'cyan', strength: 'strong' }])
+      assert.equal(viewVars(viewCss(parseView(stored), look), 'html:not(.dark)')['--view'], th.colors.light.accent, th.id)
+  }
+  // 테마가 없으면 고른 청록과 고르지 않은 청록은 같은 CSS 다 (기본 테마의 화면은 그대로)
+  assert.equal(viewCss(pickColor(DEFAULT_VIEW, 'cyan')), viewCss(DEFAULT_VIEW))
+  // 내 그림 테마의 색조에서 만든 색도 고른 청록이 이긴다
+  assert.equal(viewVars(viewCss(pickColor(DEFAULT_VIEW, 'cyan'), lookOf(OWN_THEME, DEFAULT_PICK, OWN).view), 'html:not(.dark)')['--view'], '#1098AD')
 })
 
 test('물든 칩의 글자 대비는 테마의 칩 색으로 계산한다: 이름(눈)은 물든 칩·다른 탭 뒤 칩·바탕에서 4.5:1 이상, 칩 안의 글자는 물들지 않은 칩보다 낮아지지 않는다', () => {

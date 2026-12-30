@@ -1,6 +1,6 @@
 // 목록이 보이는 모양의 설정: 순서, 캐릭터 크기, 테마, 보고 있는 곳의 색, 목록 모양과 접힌 묶음.
 // 값마다 화면에 쓰는 일(use)이 있고, 읽기(load)와 저장(save)은 storedSetting 이 맡는다. 설정을 하나 더 두려면 같은 모양으로 더한다
-import { compactList, parseSize, parseView, pickValue, SIZE_KEY, sizeVars, VIEW_COLORS, VIEW_KEY, viewCss, type Size, type View } from '../custom'
+import { compactList, parseSize, parseView, pickColor, pickValue, SIZE_KEY, sizeVars, VIEW_COLORS, VIEW_KEY, viewCss, type Size, type View } from '../custom'
 import { foldMemory, FOLDS_KEY, LAYOUT_KEY, parseFolds, parseLayout, type Folds, type ListLayout } from '../groups'
 import { DEFAULT_ORDER, ORDER_KEY, parseOrder, type Kind } from '../sessions'
 import { lookOf, NO_THEME, parsePick, shownTheme, THEME_KEY, type Look, type Pick } from '../themes'
@@ -82,7 +82,7 @@ export const { load: loadTheme, save: saveTheme } = storedSetting<Pick>(THEME_KE
 
 /** 보고 있는 워크스페이스 색 (#7, 사용자가 ⚙ 에서 고름). 크기처럼 저장소를 읽기 전에도 지난번 색으로 그리도록 localStorage 에도 둔다.
  *  테마별 규칙(viewCss)을 본 스타일 뒤의 <style> 에 넣는다 → Orca 테마를 바꾸면 CSS 가 바로 따른다.
- *  색을 직접 고르지 않았으면 테마의 색을 쓰고, 글자 대비는 테마의 칩 색으로 맞춘다 (look.view) */
+ *  색을 한 번도 고르지 않았으면 테마의 색을 쓰고, 글자 대비는 테마의 칩 색으로 맞춘다 (look.view) */
 const VIEW_LOCAL_KEY = 'looknmedam.view'
 export let view: View = parseView(readLocalJson(VIEW_LOCAL_KEY))
 const viewStyle = document.createElement('style')
@@ -128,13 +128,13 @@ document.addEventListener('input', (e) => {
   const el = e.target as HTMLInputElement | null
   if (el?.id !== 'viewPick') return
   viewSetting.reads.drop()
-  useView({ color: el.value, strength: view.strength })
+  useView(pickColor(view, el.value))
   clearTimeout(viewSaveTimer)
   viewSaveTimer = setTimeout(() => void saveView(view), VIEW_SAVE_MS)
 })
 document.addEventListener('change', (e) => {
   const el = e.target as HTMLInputElement | null
-  if (el?.id === 'viewPick') void saveView(parseView({ color: el.value, strength: view.strength }))
+  if (el?.id === 'viewPick') void saveView(pickColor(view, el.value))
 })
 
 // ── 목록 모양·접힌 묶음 ──────────────────────────────────────────────
