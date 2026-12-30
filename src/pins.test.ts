@@ -4,7 +4,7 @@ import { DAM } from './characters'
 import { chipHtml, esc, shellHtml, tabsHtml } from './chips'
 import { artOf, folderArtOf, SIZE_PX, SIZES } from './custom'
 import { focusTargets, groupRows, listEntries } from './groups'
-import { panelSource } from './panel-source'
+import { panelFile, panelSource } from './panel-source'
 import { STYLE as PANEL_STYLE } from './panel/style'
 import { MESSAGES, t, type Lang } from './i18n'
 import { addPin, isPinKey, markRows, MAX_PINS, parsePins, pinnedKeys, pinOf, removePin, withChanges, type Pin, type PinView } from './pins'
@@ -283,5 +283,8 @@ test('책갈피 줄: 40px 이고, 확인함이어도 흐리지 않으며, 좁으
   assert.ok(STYLE.indexOf('.mk {') > STYLE.indexOf('.st-idle {')) // 같은 우선순위라 뒤에 와야 이긴다
   assert.match(STYLE, /@media \(max-width: 320px\) \{ \.mkp \{ display:none; \} \}/)
   assert.match(STYLE, /@media \(hover: none\) \{ \.rb:not\(\.on\) \{ opacity:\.45; \} \}/)
-  assert.match(PANEL, /matchMedia\('\(prefers-reduced-motion: reduce\)'\)/)
+  // 줄이 미끄러지는 동작(marks.ts)은 '동작 줄이기'면 하지 않는다. 같은 글자가 날리는 조각(fall.ts)에도 있어 그 파일만 본다
+  const marks = panelFile('marks.ts')
+  assert.match(marks, /const stillMotion = matchMedia\('\(prefers-reduced-motion: reduce\)'\)/)
+  assert.match(marks, /function renderMoving\([^)]*\): void \{\n  if \(stillMotion\.matches\) return render\(\)/)
 })
