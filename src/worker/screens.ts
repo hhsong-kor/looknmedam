@@ -1,9 +1,9 @@
 // 터미널 화면을 읽어 알아내는 것: 승인 대기 미리보기, 허용한 뒤 다시 일하는지, 백그라운드 셸만 도는지
 import { backgroundShells, hasQuestion, previewLines, waitScreen, type Row } from '../sessions'
 import { PREVIEW_LINES, TIMING, WAIT_LINES } from './config'
-import { isWaiting, type Core } from './core'
+import { errorCode, isWaiting, type Core } from './core'
 import type { List } from './list'
-import { sleep } from './time'
+import { sleep, timerSlot } from './time'
 
 /** 승인 대기로 바뀐 뒤 화면이 그려질 때까지 기다렸다 읽는 시간, 읽기 사이 간격, 한 승인 대기당 최대 읽기 횟수 */
 const PREVIEW_DELAY_MS = 700
@@ -12,6 +12,7 @@ const PREVIEW_TRIES = 2
 /** 작업 중이 이만큼 이어진 터미널부터, 이 간격으로 맨 아래 줄을 읽어 백그라운드 셸만 도는지 본다 */
 const BG_MIN_MS = 60_000
 const BG_CHECK_MS = 60_000
+const BG_LINES = 30
 
 /** 승인 대기 중인 줄을 화면으로 본 결과. state 는 Orca 가 준 상태(되돌릴 때 쓴다), resumedAt 은 작업 중으로 바꾼 시각 */
 /** 승인 대기 하나에서 화면으로 알아낸 것.
@@ -31,13 +32,17 @@ export function createScreens(core: Core, { publish, notify }: List) {
   const waitUrgent = new Set<string>()
   let waitResyncAt = 0
 
+  /** 터미널 화면의 마지막 몇 줄 (터미널이 있는 줄에만 부른다) */
+  const readLines = async (row: Row, maxLines: number): Promise<string[]> =>
+    (await orca.host.call('terminal.read', { terminalId: row.terminalId as string, maxLines })).lines
+
   // ── 승인 대기 미리보기 ─────────────────────────────────────────────────
   // 승인을 기다리는 터미널의 마지막 몇 줄을 읽어 칩 아래에 보여 준다 (무엇을 묻는지).
   // 승인 창이 그려질 시간을 조금 준 뒤 읽고, 질문이 안 보이면 한 번만 더 읽는다
   const previewed = new Map<string, { since: number; tries: number; asked: boolean }>()
   let previewing = false
   let previewAgain = false
-  let previewRetry: ReturnType<typeof setTimeout> | null = null
+  const previewRetry = timerSlot()
   const needsPreview = (row: Row) => {
     if (!(row.state === 'blocked' || row.state === 'waiting') || !row.terminalId) return false
     const p = previewed.get(row.key)
@@ -62,12 +67,12 @@ export function createScreens(core: Core, { publish, notify }: List) {
           const tries = p && p.since === row.since ? p.tries + 1 : 1
           let lines: string[]
           try {
-            lines = (await orca.host.call('terminal.read', { terminalId: row.terminalId as string, maxLines: PREVIEW_LINES })).lines
+            lines = await readLines(row, PREVIEW_LINES)
           } catch (e) {
             logError(`터미널을 읽지 못함: ${(e as Error).message}`)
-            if ((e as { code?: string }).code === 'rate_limited') {
+            if (errorCode(e) === 'rate_limited') {
               // 한도에 걸리면 멈추고 기다렸다가 다시 (이번 줄은 읽은 것으로 치지 않는다)
-              if (!previewRetry) previewRetry = setTimeout(() => { previewRetry = null; void refreshPreviews() }, retryAfter(e))
+              if (!previewRetry.pending) previewRetry.set(() => void refreshPreviews(), retryAfter(e))
               return
             }
             previewed.set(row.key, { since: row.since, tries: PREVIEW_TRIES, asked: false }) // 다른 실패는 다시 시도하지 않음
@@ -97,7 +102,7 @@ export function createScreens(core: Core, { publish, notify }: List) {
   // 화면 글자로 하는 추정이므로
   //  - 승인 창을 본 적이 있는 대기에만 쓴다 (승인을 터미널 밖에서 받는 대기는 건드리지 않는다)
   //  - 바꾼 뒤에도 Orca 가 승인 대기인 동안은 계속 읽어, 승인 창이 다시 뜨거나 일하는 표시가 사라지면 승인 필요로 되돌린다
-  let waitTimer: ReturnType<typeof setTimeout> | null = null
+  const nextCheck = timerSlot({ unref: true })
   let waitChecking = false
   const watched = (row: Row) => !!row.terminalId && (isWaiting(row.state) || waits.get(row.key)?.resumedAt !== undefined)
   /** 터미널 화면을 한 번 읽은 결과를 그 줄에 반영한다. since 는 읽기 시작할 때 그 줄의 since,
@@ -162,10 +167,10 @@ export function createScreens(core: Core, { publish, notify }: List) {
         waitReadAt.set(key, now)
         let lines: string[]
         try {
-          lines = (await orca.host.call('terminal.read', { terminalId: row.terminalId as string, maxLines: WAIT_LINES })).lines
+          lines = await readLines(row, WAIT_LINES)
         } catch (e) {
           if (urgent) waitUrgent.add(key) // 못 읽었으니 다음 바퀴에 다시 바로 본다
-          if ((e as { code?: string }).code === 'rate_limited') {
+          if (errorCode(e) === 'rate_limited') {
             // 한도에 걸리면 이번 바퀴는 그만두고, 알려 준 시간만큼 쉬었다가 다시 돈다
             delay = Math.max(delay, retryAfter(e))
             break
@@ -184,12 +189,8 @@ export function createScreens(core: Core, { publish, notify }: List) {
   }
   /** 볼 줄(승인 대기, 또는 화면을 보고 작업 중으로 바꿔 둔 줄)이 있는 동안만 돈다 */
   const watchWaits = (delay = TIMING.waitCheck) => {
-    if (core.stopped || waitTimer || waitChecking || ![...rows.values()].some(watched)) return
-    waitTimer = setTimeout(() => {
-      waitTimer = null
-      void checkWaits()
-    }, delay)
-    ;(waitTimer as { unref?: () => void }).unref?.()
+    if (core.stopped || nextCheck.pending || waitChecking || ![...rows.values()].some(watched)) return
+    nextCheck.set(() => void checkWaits(), delay)
   }
 
   // ── 백그라운드 셸만 도는 '작업 중' 가려내기 ───────────────────────────
@@ -212,9 +213,9 @@ export function createScreens(core: Core, { publish, notify }: List) {
         bgCheckedAt.set(row.key, Date.now())
         let lines: string[]
         try {
-          lines = (await orca.host.call('terminal.read', { terminalId: row.terminalId as string, maxLines: 30 })).lines
+          lines = await readLines(row, BG_LINES)
         } catch (e) {
-          if ((e as { code?: string }).code === 'rate_limited') {
+          if (errorCode(e) === 'rate_limited') {
             bgCheckedAt.delete(row.key) // 이번 것은 읽지 못했으니 다음 바퀴에 다시
             return
           }
@@ -256,8 +257,8 @@ export function createScreens(core: Core, { publish, notify }: List) {
     bgCheckedAt.delete(key)
   }
   const stop = () => {
-    if (previewRetry) clearTimeout(previewRetry)
-    if (waitTimer) clearTimeout(waitTimer)
+    previewRetry.stop()
+    nextCheck.stop()
   }
   return { refreshPreviews, checkBackground, watchWaits, resumedAt, waitAgain, forgetWait, forget, stop }
 }

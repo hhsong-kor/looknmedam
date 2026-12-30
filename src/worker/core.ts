@@ -17,6 +17,9 @@ export function projectOf(w: Pick<Workspace, 'project'>): string {
   return w.project?.trim() ?? ''
 }
 
+/** host 호출이 거절된 까닭 (Orca 의 오류 코드) */
+export const errorCode = (e: unknown) => (e as { code?: string }).code
+
 export type Core = ReturnType<typeof createCore>
 
 export function createCore(orca: OrcaWorkerApi) {
@@ -31,6 +34,13 @@ export function createCore(orca: OrcaWorkerApi) {
     const projectId = (workspaceId && projectIds.get(workspaceId)) || prev?.projectId
     return projectId ? { projectId } : {}
   }
+  /** 줄에 적을 그 워크스페이스의 정보. 마지막으로 읽은 워크스페이스 목록이 우선이고 (이름을 바꾸면 바로 따라간다), 모르면 앞의 줄의 것을 잇는다.
+   *  이름을 모르면 빈 값으로 두고, 화면에서 언어에 맞춰 채운다 */
+  const workspaceInfo = (workspaceId: string | null | undefined, prev: Row | undefined): Pick<Row, 'workspaceName' | 'project' | 'projectId'> => ({
+    workspaceName: (workspaceId && names.get(workspaceId)) || prev?.workspaceName || '',
+    project: (workspaceId && projects.get(workspaceId)) || prev?.project || '',
+    ...projectIdOf(workspaceId, prev)
+  })
   /** 이벤트의 pane 키 → 목록 키 (이벤트에 터미널 id 가 빠져 와도 같은 줄로 모으려고) */
   const paneAlias = new Map<string, string>()
   /** 에이전트 세션 id → 목록 키 */
@@ -75,7 +85,7 @@ export function createCore(orca: OrcaWorkerApi) {
   /** 설정의 기본값. 저장해 둔 값은 prefs.ts 가 읽는다 */
   const defaults = parsePrefs(undefined)
   const core = {
-    orca, rows, names, projects, projectIds, projectIdOf,
+    orca, rows, names, projects, projectIds, workspaceInfo,
     paneAlias, sessionAlias, paneHeard, lastSession, sessionAt, sessionUnsure, knowSession, sessionOf,
     touchedGen, removedWorkspaces, minor, closedOn, pinsOn, retryAfter, recentErrors, logError,
     /** 마지막으로 읽은 워크스페이스 목록이 잘리지 않았는가 (아직 못 읽었으면 거짓) */

@@ -21,7 +21,7 @@ const LATE_EVENT_MS = 60_000
 export function listenEvents(
   core: Core, store: Store, parts: { boot: Boot; list: List; tabs: Tabs; screens: Screens; rows: Rows; seen: Seen; prefs: Prefs; sync: Sync }
 ): void {
-  const { orca, rows, names, projects, projectIdOf, paneAlias, paneHeard, sessionAlias, touchedGen, removedWorkspaces, knowSession, logError } = core
+  const { orca, rows, workspaceInfo, paneAlias, paneHeard, sessionAlias, touchedGen, removedWorkspaces, knowSession, logError } = core
   const { chatPanes, dropClosed, savePanes, saveDismissed, saveStops } = store
   const { boot, screens, prefs } = parts
   const { publish } = parts.list
@@ -75,10 +75,7 @@ export function listenEvents(
       key,
       terminalId: e.terminalId ?? prev?.terminalId ?? null,
       workspaceId: prev?.workspaceId ?? workspaceId ?? null,
-      // 이름은 마지막으로 읽은 워크스페이스 목록이 우선 (이름을 바꾸면 이벤트에서도 바로 따라간다)
-      workspaceName: (workspaceId && names.get(workspaceId)) || prev?.workspaceName || '',
-      project: (workspaceId && projects.get(workspaceId)) || prev?.project || '',
-      ...projectIdOf(workspaceId, prev),
+      ...workspaceInfo(workspaceId, prev),
       // 터미널 제목은 자주 바뀐다(스피너 등). 이미 아는 제목(작업 제목)이 있으면 그대로 둔다
       title: prev?.title || goodTitle(e.title, prev?.agent ?? null) || '',
       agent: prev?.agent ?? null,

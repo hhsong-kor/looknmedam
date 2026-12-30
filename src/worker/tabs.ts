@@ -1,4 +1,5 @@
 // 탭 이름과 앞에 있는 탭을 orca 명령으로 읽는다
+import type { CliResult } from '../cli'
 import { screenOf } from '../seen'
 import { focusedKeys } from '../sessions'
 import { paneKey, parseLayout, parseNames, sameFront, sameTab, sameTitles, tabName, type Layout } from '../tabs'
@@ -6,13 +7,27 @@ import { CLI, TIMING } from './config'
 import type { Core } from './core'
 import type { List } from './list'
 import type { Store } from './store'
-import { mono } from './time'
+import { mono, timerSlot } from './time'
 
 const LAYOUT_ARGS = ['terminal', 'list', '--include-visual-layouts', '--json', '--limit', '100'] as const
 /** 탭 표시 이름 (터미널·채팅 에이전트의 title) */
 const NAME_ARGS = ['agent', 'list', '--json'] as const
 /** 패널의 '살아 있음' 신호(3초마다)가 이만큼 끊기면 패널이 닫혔거나 Orca 가 '응답 없음'으로 멈춘 것 */
 export const PANEL_STALE_MS = 7_000
+
+type Got<T> = { ok: true; value: T } | { ok: false; reason: 'none' | 'error'; message: string }
+/** orca 명령을 돌려 결과를 해석한다. 실행하지 못했거나 모양이 다르면 그 까닭 */
+async function readCli<T>(args: readonly string[], parse: (json: unknown) => T | null): Promise<Got<T>> {
+  let res: CliResult
+  try {
+    res = await CLI.run(args)
+  } catch {
+    return { ok: false, reason: 'error', message: '실행하지 못함' }
+  }
+  if (!res.ok) return res
+  const value = parse(res.json)
+  return value ? { ok: true, value } : { ok: false, reason: 'error', message: '응답 모양이 다름' }
+}
 
 export type Tabs = ReturnType<typeof createTabs>
 
@@ -69,18 +84,13 @@ export function createTabs(core: Core, { chatPanes }: Store, { visible, publish 
     layoutRun ??= (async () => {
       const from = mono()
       const wallFrom = Date.now()
-      let res
-      try {
-        res = await CLI.run(LAYOUT_ARGS)
-      } catch {
-        res = { ok: false as const, reason: 'error' as const, message: '실행하지 못함' }
-      }
+      const got = await readCli(LAYOUT_ARGS, parseLayout)
       if (core.stopped) return false
-      const next = res.ok ? parseLayout(res.json) : null
-      if (!next) {
-        cliFailed(res.ok ? 'error' : res.reason, res.ok ? '응답 모양이 다름' : res.message)
+      if (!got.ok) {
+        cliFailed(got.reason, got.message)
         return false
       }
+      const next = got.value
       const frontChanged = !sameFront(core.layout, next)
       // 행이 있는 터미널의 자리·제목(창 title 포함)이 바뀌었으면 탭 이름도 바뀌었을 수 있다 → 다음 sync 에 에이전트 목록을 다시 읽는다
       const terms = [...rows.values()].filter((r) => r.terminalId).map((r) => r.terminalId as string)
@@ -119,39 +129,32 @@ export function createTabs(core: Core, { chatPanes }: Store, { visible, publish 
   const refreshNames = async () => {
     namesAt = Date.now()
     namesStale = false // 읽는 사이 생긴 변화는 다시 켜진다
-    let res
-    try {
-      res = await CLI.run(NAME_ARGS)
-    } catch {
-      res = { ok: false as const, reason: 'error' as const, message: '실행하지 못함' }
-    }
+    const got = await readCli(NAME_ARGS, parseNames)
     if (core.stopped) return
-    const next = res.ok ? parseNames(res.json) : null
-    if (next) {
-      chatNames = next.chat
-      termNames = next.terminal
+    if (got.ok) {
+      chatNames = got.value.chat
+      termNames = got.value.terminal
       namesOkAt = Date.now()
       namesFailing = false
       return
     }
     namesRetryAt = Date.now() + TIMING.cliRetry
-    if (!namesFailing) logError(`탭 이름을 읽지 못함 (orca 명령): ${res.ok ? '응답 모양이 다름' : res.message}`)
+    if (!namesFailing) logError(`탭 이름을 읽지 못함 (orca 명령): ${got.message}`)
     namesFailing = true
     if (Date.now() - namesOkAt >= TIMING.namesKeep) {
       chatNames = new Map()
       termNames = new Map()
     }
   }
-  let settleTimer: ReturnType<typeof setTimeout> | null = null
+  const settle = timerSlot({ unref: true })
   /** 보고 있는 워크스페이스가 바뀌었거나 칩으로 터미널을 연 때: 앞에 있는 탭이 바뀌었을 수 있으니
    *  Orca 가 탭 전환을 반영할 시간(TIMING.focusSettle)을 둔 뒤 한 번 읽는다. 겹친 호출은 하나로.
    *  그때 다른 읽기가 돌고 있으면(전환 전에 시작했을 수 있다) 끝나기를 기다렸다가 새로 읽는다 */
   const layoutNow = () => {
     if (core.stopped) return
     watchFront()
-    if (cliWaiting() || settleTimer) return
-    settleTimer = setTimeout(() => {
-      settleTimer = null
+    if (cliWaiting() || settle.pending) return
+    settle.set(() => {
       if (core.stopped || cliWaiting()) return
       // 지금 돌고 있는 읽기는 탭 전환 전에 시작한 것일 수 있다 → 그 결과에 얹히지 않고, 끝난 뒤 새로 읽는다
       const running = layoutRun
@@ -162,7 +165,6 @@ export function createTabs(core: Core, { chatPanes }: Store, { visible, publish 
           if (!core.stopped && !cliWaiting() && !layoutRun) void refreshLayout()
         })
     }, TIMING.focusSettle)
-    ;(settleTimer as { unref?: () => void }).unref?.()
   }
 
   // 앞 탭 빠른 확인: 패널이 살아 있고 보이며, 보고 있는 워크스페이스에 터미널·채팅 행이 있고 그 워크스페이스의 터미널 탭이 둘 이상일 때만
@@ -236,7 +238,7 @@ export function createTabs(core: Core, { chatPanes }: Store, { visible, publish 
 
   const stop = () => {
     if (frontTimer) clearTimeout(frontTimer)
-    if (settleTimer) clearTimeout(settleTimer)
+    settle.stop()
   }
   /** 새 터미널 행이 생겼다. 그 창의 이름이 목록에 없으면(배치에 그 터미널이 없을 때 포함) 다음 sync 에 이름을 읽는다 */
   const newTerminal = (terminalId: string) => {

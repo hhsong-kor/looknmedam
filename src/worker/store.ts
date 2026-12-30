@@ -1,5 +1,6 @@
 // 저장해 두는 기록: 확인함·×·멈춤 표시, 채팅의 paneKey, 최근에 닫은 세션, 책갈피.
 // 읽기(시작할 때와 못 읽은 것을 다시 읽을 때)와 쓰기(바뀌었을 때만), 저장해 둔 표시를 지금 상태에 맞추는 일을 맡는다
+import type { OrcaWorkerApi } from 'orca/worker'
 import { CLOSED_MAX, parseClosed, type Closed } from '../closed'
 import { MAX_PINS, parsePins, PINS_KEY, type Pin } from '../pins'
 import type { AgentState, Row } from '../sessions'
@@ -16,6 +17,8 @@ const STOPPED = 'stopped'
 const PANES = 'panes'
 /** 최근에 닫은 세션 (패널 맨 아래 칸, src/closed.ts). 워커가 다시 시작해도 남게 저장한다 */
 const CLOSED = 'closed'
+
+type Saved = Parameters<OrcaWorkerApi['storage']['set']>[1]
 
 export type Store = ReturnType<typeof createStore>
 
@@ -47,70 +50,47 @@ export function createStore(core: Core) {
   /** 못 읽은 기록이 있는 동안 이번 실행에서 이벤트가 판정(성공이든 실패든)을 알려 준 줄. 상태가 그대로 완료여도, 뒤늦게 읽힌 옛 멈춤 표시를 이 줄에는 붙이지 않는다 (이번 판정이 더 새롭다) */
   const judged = new Set<string>()
   /** 저장할 모양: 키 순서로 늘어놓은 객체 (같은 내용이면 같은 글자가 되게) */
-  const byKey = (marks: ReadonlyMap<string, number>) => Object.fromEntries([...marks].sort(([a], [b]) => a.localeCompare(b)))
-  let lastSaved = ''
-  const saveDismissed = () => {
-    if (unloaded.has(DISMISSED)) return
-    const obj = byKey(store.dismissed)
-    const sig = JSON.stringify(obj)
-    if (sig === lastSaved) return
-    lastSaved = sig
-    orca.storage.set(DISMISSED, obj).catch(() => {
-      if (lastSaved === sig) lastSaved = ''
-    })
+  const byKey = <T>(marks: ReadonlyMap<string, T>) => Object.fromEntries([...marks].sort(([a], [b]) => a.localeCompare(b)))
+  /** 저장소의 기록 하나를 바뀌었을 때만 쓴다. 아직 못 읽은 기록이면 쓰지 않고 value 도 부르지 않는다 (unloaded) */
+  const record = (key: string) => {
+    let last = ''
+    return {
+      /** 저장돼 있는 것을 읽었다: 같은 내용은 다시 쓰지 않는다 */
+      loaded(value: unknown): void {
+        last = JSON.stringify(value)
+      },
+      save(value: () => Saved): void {
+        if (unloaded.has(key)) return
+        const now = value()
+        const sig = JSON.stringify(now)
+        if (sig === last) return
+        last = sig
+        orca.storage.set(key, now).catch(() => {
+          if (last === sig) last = ''
+        })
+      }
+    }
   }
-
-  let lastHidden = ''
-  /** prune: 모든 워크스페이스를 다 읽어 낸 뒤에만 사라진 세션 표시를 버린다 (일부만 읽힌 때 버리면 안 됨) */
-  const saveHidden = (prune = false) => {
-    if (unloaded.has(HIDDEN)) return
-    if (prune) for (const key of [...hidden.keys()]) if (!rows.has(key)) hidden.delete(key)
-    const obj = byKey(hidden)
-    const sig = JSON.stringify(obj)
-    if (sig === lastHidden) return
-    lastHidden = sig
-    orca.storage.set(HIDDEN, obj).catch(() => {
-      if (lastHidden === sig) lastHidden = ''
-    })
+  const records = { dismissed: record(DISMISSED), hidden: record(HIDDEN), stops: record(STOPPED), panes: record(PANES), closed: record(CLOSED) }
+  /** 목록에서 사라진 세션의 것을 버린다 */
+  const prune = (marks: Map<string, unknown>): void => {
+    for (const key of [...marks.keys()]) if (!rows.has(key)) marks.delete(key)
   }
-
-  let lastStops = ''
-  const saveStops = () => {
-    if (unloaded.has(STOPPED)) return
-    const obj = byKey(store.stops)
-    const sig = JSON.stringify(obj)
-    if (sig === lastStops) return
-    lastStops = sig
-    orca.storage.set(STOPPED, obj).catch(() => {
-      if (lastStops === sig) lastStops = ''
+  const saveDismissed = () => records.dismissed.save(() => byKey(store.dismissed))
+  const saveStops = () => records.stops.save(() => byKey(store.stops))
+  const saveClosed = () => records.closed.save(() => store.closed)
+  /** complete: 모든 워크스페이스를 다 읽어 낸 뒤에만 사라진 세션 표시를 버린다 (일부만 읽힌 때 버리면 안 됨) */
+  const saveHidden = (complete = false) =>
+    records.hidden.save(() => {
+      if (complete) prune(hidden)
+      return byKey(hidden)
     })
-  }
-
-  let lastPanes = ''
-  const panesObj = (panes: ReadonlyMap<string, string> = chatPanes) => Object.fromEntries([...panes].sort(([a], [b]) => a.localeCompare(b)))
-  /** prune: saveHidden 과 같다 (모든 워크스페이스를 다 읽어 낸 뒤에만 사라진 행의 paneKey 를 버린다) */
-  const savePanes = (prune = false) => {
-    if (unloaded.has(PANES)) return
-    if (prune) for (const key of [...chatPanes.keys()]) if (!rows.has(key)) chatPanes.delete(key)
-    const obj = panesObj()
-    const sig = JSON.stringify(obj)
-    if (sig === lastPanes) return
-    lastPanes = sig
-    orca.storage.set(PANES, obj).catch(() => {
-      if (lastPanes === sig) lastPanes = ''
+  /** complete: saveHidden 과 같다 (사라진 행의 paneKey 를 버린다) */
+  const savePanes = (complete = false) =>
+    records.panes.save(() => {
+      if (complete) prune(chatPanes)
+      return byKey(chatPanes)
     })
-  }
-
-  let lastClosed = ''
-  const saveClosed = () => {
-    if (unloaded.has(CLOSED)) return
-    const sig = JSON.stringify(store.closed)
-    if (sig === lastClosed) return
-    lastClosed = sig
-    orca.storage.set(CLOSED, store.closed).catch(() => {
-      if (lastClosed === sig) lastClosed = ''
-    })
-  }
   /** 그 세션을 칸에서 뺀다 (다시 열었거나 ×, 또는 목록·이벤트로 다시 나타났다). 뺐으면 true */
   const dropClosed = (sessionId: string): boolean => {
     const next = store.closed.filter((c) => c.sessionId !== sessionId)
@@ -119,6 +99,9 @@ export function createStore(core: Core) {
     saveClosed()
     return true
   }
+
+  /** 책갈피를 꽂은 세션들 */
+  const pinnedIds = () => new Set(store.pins.map((p) => p.sessionId))
 
   /** 사람이 방금 한 표시를 적는다. 그 완료 시각(Orca 가 적은 것)이 이 컴퓨터의 시계보다 앞서 있으면 그 시각으로 둔다 (settleMarks) */
   const mark = (marks: Map<string, number>, row: Row) => {
@@ -186,22 +169,22 @@ export function createStore(core: Core) {
   const loaders: Record<string, (v: unknown) => void> = {
     [DISMISSED]: (v) => {
       if (Array.isArray(v)) {
-        legacy = true // lastSaved 는 비워 둔다 → 다음 저장 때 새 형식으로 쓴다
+        legacy = true // records 에 알리지 않는다 → 다음 저장 때 새 형식으로 쓴다
         // 옛 저장값에는 시각이 없다 → 읽은 때를 표시한 시각으로 둔다
         return adopt(store.dismissed, new Map(v.filter((x): x is string => typeof x === 'string').map((k) => [k, Date.now()])), unchecked, 'dismissed')
       }
       const saved = marksOf(v)
-      lastSaved = JSON.stringify(byKey(saved))
+      records.dismissed.loaded(byKey(saved))
       adopt(store.dismissed, saved, unchecked, 'dismissed')
     },
     [HIDDEN]: (v) => {
       const saved = marksOf(v)
-      lastHidden = JSON.stringify(byKey(saved))
+      records.hidden.loaded(byKey(saved))
       adopt(hidden, saved, unchecked)
     },
     [STOPPED]: (v) => {
       const saved = marksOf(v)
-      lastStops = JSON.stringify(byKey(saved))
+      records.stops.loaded(byKey(saved))
       adopt(store.stops, saved, uncheckedStops, 'stopped')
     },
     [PANES]: (v) => {
@@ -209,13 +192,13 @@ export function createStore(core: Core) {
       if (v && typeof v === 'object' && !Array.isArray(v)) {
         for (const [k, p] of Object.entries(v)) if (typeof p === 'string' && p && p !== k) saved.set(k, p)
       }
-      lastPanes = JSON.stringify(panesObj(saved))
+      records.panes.loaded(byKey(saved))
       for (const [k, p] of saved) if (!chatPanes.has(k)) chatPanes.set(k, p) // 이번 실행의 이벤트로 알게 된 것이 더 새롭다
     },
     [CLOSED]: (v) => {
       const max = CLOSED_MAX + MAX_PINS // 책갈피를 꽂은 것은 칸의 개수에 치지 않는다 (recordClosed). 보일 개수는 snapshot 이 맞춘다
       const saved = parseClosed(v, max)
-      lastClosed = JSON.stringify(saved)
+      records.closed.loaded(saved)
       store.closed = parseClosed([...store.closed, ...saved], max) // 이번 실행에서 닫은 것과 합친다 (최근 순, 같은 세션은 나중 것, 개수 제한)
     },
     [PINS_KEY]: (v) => {
@@ -239,6 +222,6 @@ export function createStore(core: Core) {
 
   return Object.assign(store, {
     chatPanes, unloaded, turned, judged, uncheckedStops, mark, settleMarks,
-    saveDismissed, saveHidden, saveStops, savePanes, saveClosed, dropClosed, load, settleBoot
+    saveDismissed, saveHidden, saveStops, savePanes, saveClosed, dropClosed, pinnedIds, load, settleBoot
   })
 }

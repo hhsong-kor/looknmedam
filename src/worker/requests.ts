@@ -1,5 +1,4 @@
 // 패널이 보내는 요청에 답한다 (이름과 모양은 src/protocol.ts)
-import { langOf } from '../i18n'
 import { mergeFolds, parseFolds } from '../groups'
 import { PLUGIN_VERSION } from '../report'
 import { SEEN_KEY } from '../update'
@@ -18,12 +17,12 @@ export function answerPanel(
   core: Core, store: Store, parts: { boot: Boot; pins: Pins; list: List; tabs: Tabs; rows: Rows; prefs: Prefs; open: Open; sync: Sync }
 ): void {
   const { orca, rows, recentErrors } = core
-  const { hidden, mark, saveDismissed, saveHidden, dropClosed } = store
+  const { hidden, mark, saveHidden, dropClosed } = store
   const { boot, prefs, open, tabs } = parts
   const { pinKeys, setPin } = parts.pins
   const { snapshot, publish } = parts.list
   const { sync, settled } = parts.sync
-  const { dismiss } = parts.rows
+  const { dismissNow } = parts.rows
   const { openRow, reopenClosed, openPin } = open
   // ── 패널 요청 ──────────────────────────────────────────────────────────
   orca.panels.handle('sessions.get', async () => {
@@ -41,10 +40,7 @@ export function answerPanel(
   })
   orca.panels.handle('session.dismiss', async ({ key }) => {
     if (!core.ready) await settled() // 막 시작한 때: 저장해 둔 표시와 목록을 읽은 뒤에 처리한다 (그 전에는 줄이 없어 요청이 버려진다)
-    if (dismiss(key)) {
-      saveDismissed()
-      publish(0)
-    }
+    dismissNow([key])
     return { ok: true as const }
   })
   /** × : 완료·확인함 세션을 목록에서 지운다. 그 세션이 다시 일하면(상태가 바뀌면) 다시 보인다 */
@@ -60,26 +56,21 @@ export function answerPanel(
   })
   /** 여는 중인 세션 → 그 결과. 같은 세션을 겹쳐 누르면(패널이 다시 뜬 사이 등) 한 번만 연다 */
   const reopenRuns = new Map<string, Promise<{ ok: boolean }>>()
-  orca.panels.handle('closed.reopen', ({ sessionId }) => {
+  const openOnce = (sessionId: string, open: (sessionId: string) => Promise<{ ok: boolean }>): Promise<{ ok: boolean }> => {
     const running = reopenRuns.get(sessionId)
     if (running) return running
-    const run = reopenClosed(sessionId).finally(() => reopenRuns.delete(sessionId))
+    const run = open(sessionId).finally(() => reopenRuns.delete(sessionId))
     reopenRuns.set(sessionId, run)
     return run
-  })
+  }
+  orca.panels.handle('closed.reopen', ({ sessionId }) => openOnce(sessionId, reopenClosed))
   orca.panels.handle('pins.set', async (input) => {
     if (!core.ready) await settled()
     const res = await setPin(input)
     if (res.ok) publish(0)
     return res
   })
-  orca.panels.handle('pins.open', ({ sessionId }) => {
-    const running = reopenRuns.get(sessionId)
-    if (running) return running
-    const run = openPin(sessionId).finally(() => reopenRuns.delete(sessionId))
-    reopenRuns.set(sessionId, run)
-    return run
-  })
+  orca.panels.handle('pins.open', ({ sessionId }) => openOnce(sessionId, openPin))
   /** 보관·알림 설정. 시작할 때 읽고 옮기는 것(boot)과 진행 중인 저장만 기다린다 (목록 읽기는 기다리지 않는다).
    *  저장해 둔 값을 아직 못 읽었으면 다시 읽어 보고, 또 못 읽으면 실패를 돌려준다 (기본값을 저장된 값처럼 내주지 않는다) */
   orca.panels.handle('prefs.get', async () => {
@@ -144,13 +135,8 @@ export function answerPanel(
   })
   orca.panels.handle('sessions.dismissDone', async () => {
     if (!core.ready) await settled()
-    let any = false
     // 완료만 옮긴다. 실패해 멈춘 세션은 하나씩 보고 넘기도록 그대로 둔다
-    for (const [key, row] of [...rows]) if (!row.stopped) any = dismiss(key) || any
-    if (any) {
-      saveDismissed()
-      publish(0)
-    }
+    dismissNow([...rows.values()].filter((r) => !r.stopped).map((r) => r.key))
     return { ok: true as const }
   })
 }

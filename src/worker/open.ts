@@ -2,7 +2,7 @@
 import type { HostParams } from 'orca/host'
 import { t } from '../i18n'
 import { displayTitle, oldestWaiting, type Row } from '../sessions'
-import type { Core } from './core'
+import { errorCode, type Core } from './core'
 import type { List } from './list'
 import type { Pins } from './pins'
 import type { Rows } from './rows'
@@ -18,9 +18,9 @@ const OPENED_WAIT_MS = 30_000
 
 export type Open = ReturnType<typeof createOpen>
 
-export function createOpen(core: Core, store: Store, { publish }: List, { layoutNow }: Tabs, { dismiss }: Rows, { openedPins, pinRow, canResume }: Pins, { settled, syncSoon }: Sync) {
+export function createOpen(core: Core, store: Store, { publish }: List, { layoutNow }: Tabs, { dismissNow }: Rows, { openedPins, pinRow, canResume }: Pins, { settled, syncSoon }: Sync) {
   const { orca, rows, closedOn, logError } = core
-  const { saveDismissed, dropClosed } = store
+  const { dropClosed } = store
   /** 그 세션의 터미널로 이동 (안 되면 워크스페이스를 연다). 열면 완료 표시는 지운다 */
   const openRow = async (row: Row): Promise<boolean> => {
     let opened = false
@@ -34,10 +34,7 @@ export function createOpen(core: Core, store: Store, { publish }: List, { layout
     } catch (e) {
       logError(`열기 실패: ${(e as Error).message}`)
     }
-    if (opened && dismiss(row.key)) {
-      saveDismissed()
-      publish(0)
-    }
+    if (opened) dismissNow([row.key])
     return opened
   }
 
@@ -107,7 +104,7 @@ export function createOpen(core: Core, store: Store, { publish }: List, { layout
       const agent = agentId as HostParams<'agent.resume'>['agent'] // RESUMABLE 에 든 것만 온다
       terminalId = (await orca.host.call('agent.resume', { workspaceId, agent, sessionId })).terminalId
     } catch (e) {
-      logError(`다시 열기 실패: ${(e as { code?: string }).code ?? 'error'}`)
+      logError(`다시 열기 실패: ${errorCode(e) ?? 'error'}`)
       return null
     }
     // 새로(또는 이미) 연 탭으로 간다. 못 가면 워크스페이스라도 연다
@@ -154,7 +151,7 @@ export function createOpen(core: Core, store: Store, { publish }: List, { layout
       await orca.host.call('workspace.open', { workspaceId })
       return { ok: true }
     } catch (e) {
-      logError(`열기 실패: ${(e as { code?: string }).code ?? 'error'}`)
+      logError(`열기 실패: ${errorCode(e) ?? 'error'}`)
       return { ok: false }
     }
   }

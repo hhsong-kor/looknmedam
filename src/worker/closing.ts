@@ -11,7 +11,7 @@ export type Closing = ReturnType<typeof createClosing>
 
 export function createClosing(core: Core, store: Store) {
   const { orca, rows, names, sessionAlias, lastSession, closedOn } = core
-  const { saveClosed } = store
+  const { pinnedIds, saveClosed } = store
   /** 아직 넣지 못한 후보. 다음 sync 에서 다시 확인한다 (TIMING.closedWait 까지).
    *  - 터미널 목록을 못 읽었다 (요청 한도 등)
    *  - 터미널이 아직 있다: 탭을 닫으면 Orca 의 에이전트 목록에서 줄이 터미널보다 먼저 빠질 수 있다.
@@ -72,7 +72,7 @@ export function createClosing(core: Core, store: Store) {
           continue
         }
         // 책갈피를 꽂은 것은 칸에 보이지 않는다 → 보이는 것이 줄지 않게 그만큼 더 둔다
-        const pinned = new Set(store.pins.map((p) => p.sessionId))
+        const pinned = pinnedIds()
         store.closed = addClosed(store.closed, { ...entry, closedAt: Date.now() }, CLOSED_MAX + [entry, ...store.closed].filter((c) => pinned.has(c.sessionId)).length)
         changed = true
       }

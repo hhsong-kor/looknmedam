@@ -8,6 +8,7 @@ import { countByCategory, displayTitle, expired, placeOf, sortRows, statusIcon, 
 import type { Core } from './core'
 import type { Pins } from './pins'
 import type { Store } from './store'
+import { timerSlot } from './time'
 
 const STATUS_ITEM = 'status'
 const PUBLISH_MS = 1_000
@@ -16,7 +17,7 @@ export type List = ReturnType<typeof createList>
 
 export function createList(core: Core, store: Store, { pinKeys, pinView }: Pins) {
   const { orca, rows, sessionOf, closedOn, pinsOn, retryAfter } = core
-  const { hidden, unloaded } = store
+  const { hidden, unloaded, pinnedIds } = store
   let rev = 0
   /** 목록에 보일 세션: × 로 지운 것과 보관 기간이 지난 완료는 뺀다. 책갈피를 꽂은 것은 남긴다 */
   const visible = (now = Date.now()) => {
@@ -32,7 +33,7 @@ export function createList(core: Core, store: Store, { pinKeys, pinView }: Pins)
     // 보고 있는 워크스페이스의 터미널 행인데 그 탭이 다른 터미널 탭 뒤에 있는 것이 확실하면 behind (배치 정보에 없으면 붙이지 않는다).
     // 채팅은 어느 채팅 탭이 앞인지 알 수 없지만, 그 워크스페이스에서 터미널 탭이 앞인 것이 확실하면(Pane.sure) 채팅은 모두 뒤에 있다
     const behind = (r: Row) => (r.terminalId ? core.layout?.get(r.terminalId)?.front === false : !!r.chat && screen.terminalShown)
-    const pinned = new Set(store.pins.map((p) => p.sessionId))
+    const pinned = pinnedIds()
     // 책갈피를 꽂을 수 있는 줄에는 세션 id 를 붙인다 (저장해 둔 책갈피를 못 읽은 동안에는 붙이지 않는다 → 리본이 없다)
     const canPin = pinsOn() && !unloaded.has(PINS_KEY)
     const withId = (r: Row): Row => {
@@ -52,7 +53,7 @@ export function createList(core: Core, store: Store, { pinKeys, pinView }: Pins)
   }
 
   // ── 패널·상태 표시줄 갱신 ──────────────────────────────────────────────
-  let postTimer: ReturnType<typeof setTimeout> | null = null
+  const post = timerSlot()
   let lastPanel = ''
   let lastStatus = ''
   let postAt = 0
@@ -60,13 +61,9 @@ export function createList(core: Core, store: Store, { pinKeys, pinView }: Pins)
   const publish = (delay = PUBLISH_MS) => {
     if (core.stopped) return
     const at = Date.now() + delay
-    if (postTimer) {
-      if (at >= postAt) return
-      clearTimeout(postTimer)
-    }
+    if (post.pending && at >= postAt) return
     postAt = at
-    postTimer = setTimeout(() => {
-      postTimer = null
+    post.set(() => {
       if (core.stopped) return
       const snap = snapshot()
       const panelSig = JSON.stringify([snap.rows, snap.closed ?? null, snap.update ?? null, snap.pins ?? null])
@@ -103,8 +100,5 @@ export function createList(core: Core, store: Store, { pinKeys, pinView }: Pins)
       .catch(() => {})
   }
 
-  const stop = () => {
-    if (postTimer) clearTimeout(postTimer)
-  }
-  return { visible, snapshot, publish, notify, stop }
+  return { visible, snapshot, publish, notify, stop: post.stop }
 }

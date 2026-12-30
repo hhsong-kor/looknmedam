@@ -3,8 +3,9 @@ import { RESUMABLE } from '../closed'
 import { addPin, MAX_PINS, pinOf, PINS_KEY, removePin, type Pin, type PinView } from '../pins'
 import { expired, type Row } from '../sessions'
 import type { PluginRequests } from 'orca'
-import type { Core } from './core'
+import { errorCode, type Core } from './core'
 import type { Store } from './store'
+import { inTurn } from './time'
 
 export type Pins = ReturnType<typeof createPins>
 
@@ -45,20 +46,17 @@ export function createPins(core: Core, store: Store) {
     return { ...base, open: canResume(p) ? 'resume' : 'workspace' }
   }
 
-  let pinsQueue: Promise<unknown> = Promise.resolve()
+  const turns = inTurn()
   /** 책갈피를 바꾼다. 온 차례대로 하나씩, 저장이 된 뒤에만 바뀐 것으로 친다. 저장해 둔 것을 아직 못 읽었으면 먼저 읽고,
    *  못 읽거나 못 쓰면 실패한다 (빈 목록이나 일부로 저장해 둔 책갈피를 덮지 않게) */
-  const changePins = (change: (now: readonly Pin[]) => readonly Pin[]): Promise<void> => {
-    const run = pinsQueue.then(async () => {
+  const changePins = (change: (now: readonly Pin[]) => readonly Pin[]): Promise<void> =>
+    turns.run(async () => {
       if (unloaded.has(PINS_KEY)) await load(PINS_KEY)
       const next = change(store.pins)
       if (next === store.pins) return
       await orca.storage.set(PINS_KEY, [...next])
       store.pins = next
     })
-    pinsQueue = run.catch(() => {})
-    return run
-  }
   /** 줄이 있는 책갈피의 이름·워크스페이스를 지금 것으로 맞춰 둔다 (탭을 닫은 뒤에도 마지막 이름으로 보이게). 못 쓰면 다음 다시 읽기 때 또 한다 */
   const refreshPins = () => {
     if (unloaded.has(PINS_KEY)) return
@@ -103,7 +101,7 @@ export function createPins(core: Core, store: Store) {
         return pin && !refused ? addPin(now, pin, at) : now
       })
     } catch (e) {
-      logError(`책갈피 저장 실패: ${(e as { code?: string }).code ?? 'error'}`)
+      logError(`책갈피 저장 실패: ${errorCode(e) ?? 'error'}`)
       return { ok: false as const, reason: 'storage' as const }
     }
     if (refused) return { ok: false as const, reason: refused }

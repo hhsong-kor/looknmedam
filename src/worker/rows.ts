@@ -8,9 +8,9 @@ import type { Tabs } from './tabs'
 
 export type Rows = ReturnType<typeof createRows>
 
-export function createRows(core: Core, store: Store, { notify }: List, tabs: Tabs, screens: Screens) {
+export function createRows(core: Core, store: Store, { notify, publish }: List, tabs: Tabs, screens: Screens) {
   const { rows, paneAlias, sessionAlias, lastSession, sessionAt, sessionUnsure, touchedGen } = core
-  const { hidden, unloaded, turned, judged, uncheckedStops, chatPanes, mark, saveHidden } = store
+  const { hidden, unloaded, turned, judged, uncheckedStops, chatPanes, mark, saveDismissed, saveHidden } = store
   /** 이벤트가 알려 온 메인 에이전트의 판정 가운데 아직 어느 완료에도 쓰지 않은 것 (true = 실패·중단). 그 줄이 새로 완료가 될 때 쓰고 버린다:
    *  - 줄이 아직 완료가 아닐 때(서브에이전트가 돈다) 먼저 온 판정: 다 끝난 완료에는 판정이 다시 실리지 않을 수 있다
    *  - 이미 완료인 줄에 온 판정: 작업 중 이벤트를 놓친 새 완료의 것일 수 있다 (목록의 완료 시각이 앞으로 가면 그때 쓴다)
@@ -112,6 +112,12 @@ export function createRows(core: Core, store: Store, { notify }: List, tabs: Tab
     mark(store.dismissed, row)
     return true
   }
+  /** 그 줄들을 확인함으로 내리고, 내린 것이 있으면 저장하고 바로 보낸다 */
+  const dismissNow = (keys: readonly string[]): void => {
+    if (!keys.filter(dismiss).length) return
+    saveDismissed()
+    publish(0)
+  }
 
-  return { mainVerdicts, listedDone, apply, forget, dismiss }
+  return { mainVerdicts, listedDone, apply, forget, dismissNow }
 }

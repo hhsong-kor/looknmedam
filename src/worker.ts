@@ -38,7 +38,7 @@ export default function activate(orca: OrcaWorkerApi): void {
   const tabs = createTabs(core, store, list, { syncSoon: () => sync.syncSoon(), seenCheck: () => seen.seenCheck(), seenBreak: () => seen.seenBreak() })
   const screens = createScreens(core, list)
   const rows = createRows(core, store, list, tabs, screens)
-  const seen = createSeen(core, store, list, tabs, rows)
+  const seen = createSeen(core, list, tabs, rows)
   const closing = createClosing(core, store)
   const titles = createTitles(core, list)
   const boot = startBoot(core, store, prefs)
