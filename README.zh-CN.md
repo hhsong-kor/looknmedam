@@ -167,12 +167,15 @@ orca plugin dev watch . --json   # 加载到 Orca，保存时自动重新加载
 - `src/groups.ts`：待你处理、机器人文件夹与项目文件夹、折叠状态及其 HTML（纯函数）
 - `src/closed.ts`：最近关闭的会话列表（保留一天、最多 10 个、读取已保存的值；纯函数）
 - `src/pins.ts`：书签的顺序、上限、读取已保存的值、与列表中的会话对应（纯函数）
+- `src/themes.ts`：主题列表（颜色、装饰、飘落的小图）、由它生成的 CSS、季节规则、设置界面的主题栏（纯函数）。添加主题时，在 `THEMES` 里加一项，并把图片放进 `assets/themes/`
+- `src/backdrop.ts`：“我的图片”主题：分段保存图片、图片检查与尺寸提示、从图片取色（纯函数）
+- `src/color.ts`：颜色计算（混合、对比度）
 - `src/worker.ts`：创建并连接 worker 的各个部分，注册快捷键与命令。各部分在 `src/worker/`：
   - `core.ts`（各部分共用的值）、`store.ts`（保存的标记）、`prefs.ts`（设置与折叠）
   - `sync.ts`（读取所有工作区）、`events.ts`（Orca 发来的事件）、`rows.ts`（单个会话的状态变化）、`screens.ts`（读取终端画面）、`tabs.ts`（标签名与前台标签）、`titles.ts`、`seen.ts`、`closing.ts`
   - `list.ts`（面板列表、状态栏、通知）、`requests.ts`（面板请求）、`open.ts`、`pins.ts`
 - `panel/index.html` → `src/panel.ts`：侧边栏面板：读取列表、绘制、处理点击。各部分在 `src/panel/`：
-  - `style.ts`（颜色变量与布局 CSS）、`list.ts`（把列表放到画面上）、`look.ts`（顺序、大小、颜色、列表样式、折叠）、`settings.ts`（⚙ 界面）、`slots.ts` 与 `pictures.ts`（自定义图片）、`marks.ts`（书签）
+  - `style.ts`（颜色变量与布局 CSS）、`list.ts`（把列表放到画面上）、`look.ts`（顺序、大小、主题、颜色、列表样式、折叠）、`backdrop.ts`（“我的图片”主题的图片）、`decor.ts`（主题装饰与飘落的小图）、`settings.ts`（⚙ 界面）、`slots.ts` 与 `pictures.ts`（自定义图片）、`marks.ts`（书签）
   - 卡片 HTML 在 `src/chips.ts`
 - `src/i18n.ts`：界面文字（英语、韩语、中文、日语）
 - `src/characters.ts`：由 `art/dam/` 生成的 Dam 图（`node tools/gen-characters.mjs`，请勿手动修改）
@@ -186,3 +189,5 @@ orca plugin dev watch . --json   # 加载到 Orca，保存时自动重新加载
 ## 许可
 
 代码采用 MIT 许可（[LICENSE](LICENSE)）。Dam 角色图（`art/dam/`、`src/characters.ts` 中的 Dam 图以及 `assets/`）不在 MIT 许可范围内，保留所有权利。请勿在本插件之外使用、修改或再分发。
+
+像素主题的字体是 Galmuri11（`assets/themes/fonts/`），© 2019-2025 Lee Minseo，采用 SIL Open Font License 1.1（[OFL.txt](assets/themes/fonts/OFL.txt)）。

@@ -167,12 +167,15 @@ orca plugin dev watch . --json   # Orca에 올려 두고 저장할 때마다 다
 - `src/groups.ts`: 내 차례와 봇 폴더, 프로젝트 폴더, 접힘, 그 HTML (순수 함수)
 - `src/closed.ts`: 최근에 닫은 세션 목록 (하루 보관, 최대 10개, 저장값 읽기. 순수 함수)
 - `src/pins.ts`: 책갈피의 순서·상한, 저장값 읽기, 목록의 세션과 잇기 (순수 함수)
+- `src/themes.ts`: 테마 목록(색, 장식, 날리는 조각)과 거기서 만드는 CSS, 계절 규칙, 설정 화면의 테마 칸 (순수 함수). 테마를 더하려면 `THEMES`에 한 덩어리를 넣고 그림을 `assets/themes/`에 둠
+- `src/backdrop.ts`: 내 그림 테마. 그림을 나눠 저장하기, 그림 검사와 크기 안내, 그림에서 뽑는 색 (순수 함수)
+- `src/color.ts`: 색 계산 (섞기, 대비)
 - `src/worker.ts`: 워커의 부품을 만들고 잇고, 단축키·명령을 등록. 부품은 `src/worker/`에 있음:
   - `core.ts`(부품이 함께 보는 값), `store.ts`(저장해 두는 표시), `prefs.ts`(설정과 접힘)
   - `sync.ts`(모든 워크스페이스 읽기), `events.ts`(Orca가 알려 오는 것), `rows.ts`(세션 하나의 상태 바꾸기), `screens.ts`(터미널 화면 읽기), `tabs.ts`(탭 이름과 앞 탭), `titles.ts`, `seen.ts`, `closing.ts`
   - `list.ts`(패널 목록, 상태 표시줄, 알림), `requests.ts`(패널 요청 처리), `open.ts`, `pins.ts`
 - `panel/index.html` → `src/panel.ts`: 사이드바 패널. 목록 읽기, 그리기, 누름 처리. 부품은 `src/panel/`에 있음:
-  - `style.ts`(색 변수와 배치 CSS), `list.ts`(목록을 화면에 놓기), `look.ts`(순서, 크기, 색, 목록 모양, 접힘), `settings.ts`(⚙ 화면), `slots.ts`·`pictures.ts`(내 그림), `marks.ts`(책갈피)
+  - `style.ts`(색 변수와 배치 CSS), `list.ts`(목록을 화면에 놓기), `look.ts`(순서, 크기, 테마, 색, 목록 모양, 접힘), `backdrop.ts`(내 그림 테마의 그림), `decor.ts`(테마 장식과 날리는 조각), `settings.ts`(⚙ 화면), `slots.ts`·`pictures.ts`(내 그림), `marks.ts`(책갈피)
   - 칩 HTML은 `src/chips.ts`
 - `src/i18n.ts`: 화면 글자 (영어·한국어·중국어·일본어)
 - `src/characters.ts`: `art/dam/`에서 만든 담이 그림 (`node tools/gen-characters.mjs`로 다시 만듦, 직접 고치지 않음)
@@ -186,3 +189,5 @@ orca plugin dev watch . --json   # Orca에 올려 두고 저장할 때마다 다
 ## 라이선스
 
 코드는 MIT입니다([LICENSE](LICENSE)). 담이 그림(`art/dam/`, `src/characters.ts` 안의 담이 그림, `assets/`)은 MIT에 포함되지 않으며 저작권자가 모든 권리를 가집니다. 이 플러그인 안에서 그대로 쓰는 것 말고는 따로 쓰거나 고치거나 배포하지 마세요.
+
+도트 테마의 글꼴은 Galmuri11(`assets/themes/fonts/`)이며 © 2019-2025 Lee Minseo, SIL Open Font License 1.1을 따릅니다([OFL.txt](assets/themes/fonts/OFL.txt)).

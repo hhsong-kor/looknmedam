@@ -167,12 +167,15 @@ orca plugin dev watch . --json   # load into Orca and reload on save
 - `src/groups.ts`: Your turn, the bot folders and the project folders, what is folded, their HTML (pure functions)
 - `src/closed.ts`: the recently closed list: keep for a day, at most 10, read what was saved (pure functions)
 - `src/pins.ts`: bookmarks: order, limit, read what was saved, match them to the listed sessions (pure functions)
+- `src/themes.ts`: themes: the list (colours, decorations, falling pieces), the CSS made from it, the season rule, the theme section of the settings (pure functions). To add a theme, add one entry to `THEMES` and put its pictures in `assets/themes/`
+- `src/backdrop.ts`: the My picture theme: saving the picture in parts, picture checks and size advice, colours taken from the picture (pure functions)
+- `src/color.ts`: colour math (mixing, contrast)
 - `src/worker.ts`: builds the worker parts, connects them, registers shortcut and commands. The parts are in `src/worker/`:
   - `core.ts` (what every part shares), `store.ts` (stored marks), `prefs.ts` (settings and folds)
   - `sync.ts` (reads every workspace), `events.ts` (what Orca reports), `rows.ts` (state changes of one session), `screens.ts` (reads terminal screens), `tabs.ts` (tab names, front tab), `titles.ts`, `seen.ts`, `closing.ts`
   - `list.ts` (panel list, status bar, notifications), `requests.ts` (panel requests), `open.ts`, `pins.ts`
 - `panel/index.html` → `src/panel.ts`: the sidebar panel: reads the list, draws it, handles clicks. The parts are in `src/panel/`:
-  - `style.ts` (colour variables and layout CSS), `list.ts` (puts the list on screen), `look.ts` (order, size, colour, list style, folds), `settings.ts` (the ⚙ screen), `slots.ts` and `pictures.ts` (your pictures), `marks.ts` (bookmarks)
+  - `style.ts` (colour variables and layout CSS), `list.ts` (puts the list on screen), `look.ts` (order, size, theme, colour, list style, folds), `backdrop.ts` (the picture of the My picture theme), `decor.ts` (theme decorations and falling pieces), `settings.ts` (the ⚙ screen), `slots.ts` and `pictures.ts` (your pictures), `marks.ts` (bookmarks)
   - chip HTML lives in `src/chips.ts`
 - `src/i18n.ts`: UI text (English, Korean, Chinese, Japanese)
 - `src/characters.ts`: Dam drawings generated from `art/dam/` (`node tools/gen-characters.mjs`; do not edit by hand)
@@ -186,3 +189,5 @@ orca plugin dev watch . --json   # load into Orca and reload on save
 ## License
 
 The code is MIT ([LICENSE](LICENSE)). The Dam artwork (`art/dam/`, the Dam drawings in `src/characters.ts`, and `assets/`) is not covered by the MIT License; all rights are reserved. Please do not reuse, modify or redistribute it outside this plugin.
+
+The pixel font of the Pixel theme is Galmuri11 (`assets/themes/fonts/`), © 2019-2025 Lee Minseo, under the SIL Open Font License 1.1 ([OFL.txt](assets/themes/fonts/OFL.txt)).
