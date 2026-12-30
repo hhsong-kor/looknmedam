@@ -307,6 +307,16 @@ test('한 패널 안의 넣기·빼기는 차례로 한다: 한꺼번에 시켜�
   assert.deepEqual([...s.data.keys()].sort(), keysOf(BBB, 3))
 })
 
+test('패널: 넣기와 빼기는 같은 줄에 서고, 밀려난 일도 저장소를 이미 바꿨으면 화면을 저장소에 맞춘다 (나중에 시킨 일이 저장소에 닿기 전에 그칠 수 있다)', () => {
+  const panel = panelFile('backdrop.ts')
+  assert.equal([...panel.matchAll(/await turn\(async \(\) => mine === job && \(await (saveBackdrop|removeBackdrop)\(orca\.storage/g)].length, 2)
+  assert.match(panel, /function passed\(mine: number, changed: boolean\): boolean \{\n  if \(mine === job\) return false\n  if \(changed\) void loadBackdrop\(\)\n  return true\n\}/)
+  assert.match(panel, /if \(passed\(mine, saved\)\) return null/)
+  assert.match(panel, /if \(passed\(mine, gone\)\) return false/)
+  // 넣거나 뺀 뒤에는 저장소에 지금 있는 것으로 맞춘다 (다른 패널이 그사이 바꿨을 수 있다)
+  assert.equal([...panel.matchAll(/\n  await loadBackdrop\(\)/g)].length, 2)
+})
+
 test('정리: 목록이 가리키는 조각과 다른 패널이 쓰는 중일 수 있는 조각은 두고, 그 시간이 지난 주인 없는 조각만 지운다', async () => {
   const { store, data } = fakeStore()
   const pic = picture(70_000)
@@ -335,7 +345,7 @@ test('정리: 목록이 가리키는 조각과 다른 패널이 쓰는 중일 �
 
 test('정리: 목록을 읽지 못하면 무엇이 쓰이는 중인지 몰라, 갈아 끼운 앞 그림의 조각만 지운다', async () => {
   let reads = 0
-  // 넣기는 목록을 두 번 읽는다 (갈아 끼울 그림, 정리할 때). 둘째 읽기부터 실패한다
+  // 넣기는 목록을 두 번 읽는다 (갈아 끼울 그림을 볼 때, 정리할 때). 앞 그림을 넣을 때의 두 번과 이번에 갈아 끼울 그림을 볼 때까지는 읽히고, 이번 정리부터 실패한다
   const { store, data } = fakeStore((op, key) => op === 'get' && key === BACKDROP_KEY && ++reads > 3)
   await saveBackdrop(store, picture(70_000, 'O'), OLD, T0)
   data.set(partKey('lost', 0), 'x')

@@ -54,6 +54,13 @@ export function forgetOwnError(): void {
 
 /** 여러 번 고르면 나중에 시킨 것만 남긴다 (넣기와 빼기를 함께 센다) */
 let job = 0
+/** 그사이 또 시켰는가 (mine: 이 일의 번호). 이 일이 저장소를 이미 바꿨으면(changed) 화면을 저장소에 맞춰 둔다:
+ *  나중에 시킨 일이 저장소에 닿기 전에 그칠 수 있다 (읽지 못하는 파일) */
+function passed(mine: number, changed: boolean): boolean {
+  if (mine === job) return false
+  if (changed) void loadBackdrop()
+  return true
+}
 /** 저장소에 쓰는 일(넣기·빼기)은 차례로 한다: 앞서 시킨 것이 끝난 뒤에 다음 것이 쓴다 (겹쳐 쓰면 서로의 조각을 건드린다) */
 const turn = inTurn()
 /** 색을 뽑을 때 보는 작은 그림의 가로(px) */
@@ -110,7 +117,7 @@ export async function putBackdrop(file: File | undefined): Promise<Backdrop | nu
   const pic = made
   // 차례를 기다리는 사이에 또 시켰으면 이 그림은 쓰지 않는다 (나중에 시킨 것이 쓴다)
   const saved = await turn(async () => mine === job && (await saveBackdrop(orca.storage, pic, backdropId())))
-  if (mine !== job) return null
+  if (passed(mine, saved)) return null
   if (!saved) return fail(m.charSaveError(size))
   ownNote = null
   useBackdrop(pic)
@@ -124,7 +131,7 @@ export async function clearBackdrop(): Promise<boolean> {
   const mine = ++job
   note(null)
   const gone = await turn(async () => mine === job && (await removeBackdrop(orca.storage)))
-  if (mine !== job) return false // 그사이 또 시켰다: 나중에 시킨 것이 정한다
+  if (passed(mine, gone)) return false // 나중에 시킨 것이 정한다
   if (!gone) {
     note(m.charClearError)
     return false
