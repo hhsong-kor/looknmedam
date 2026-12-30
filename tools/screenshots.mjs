@@ -25,14 +25,15 @@ const rows = (lang) => {
     r('a', 'blocked', ko ? '로그인 API 수정' : 'Fix the login API', 'login-fix', 2 * MIN, { ...web, preview: ['Bash command', 'npm run migrate', 'Do you want to proceed?'] }),
     r('f', 'done', ko ? '데이터 이전 스크립트' : 'Data migration script', 'db-migration', 8 * MIN, { ...web, stopped: true }),
     r('b', 'done', ko ? '결제 화면 테스트 추가' : 'Add checkout tests', 'checkout-tests', 5 * MIN, web),
-    r('c', 'working', ko ? '로컬 미리보기 서버' : 'Local preview server', ko ? '문서' : 'docs', 40 * MIN, { background: 1 }),
+    r('c', 'working', ko ? '문서 링크 점검' : 'Check the docs links', ko ? '문서봇' : 'docs-bot', 40 * MIN, { bot: true }), // 봇은 프로젝트 없이 봇마다 폴더 하나
+    r('g', 'done', ko ? '아침 소식 모으기' : 'Collect the morning news', ko ? '소식봇' : 'news-bot', 15 * MIN, { bot: true }),
     r('d', 'working', ko ? '푸시 알림 리팩터링' : 'Refactor push notifications', 'push-refactor', 12 * MIN, { ...app, here: true }), // 보고 있는 워크스페이스 (물든 칩 + 눈)
-    r('e', 'done', ko ? '빌드 경고 정리' : 'Clean up build warnings', 'build-cleanup', 60 * MIN, { ...app, dismissed: true }), // 같은 프로젝트의 다른 워크스페이스 (한 폴더에 모인다, 확인함은 흐리게)
+    r('e', 'done', ko ? '주간 보고서 쓰기' : 'Write the weekly report', ko ? '보고서봇' : 'report-bot', 60 * MIN, { bot: true, dismissed: true }), // 책갈피에 꽂은 봇 (이름 앞에 bot 표시)
   ]
 }
 
 // 책갈피 (예시 셋): 꽂은 순서대로. a 는 승인 대기라 '내 차례'에서 리본을 달고 있다
-const pins = (all) => ['b', 'a', 'e'].map((k) => all.find((r) => r.key === k)).map(({ key, sessionId, agent, title, workspaceId, workspaceName, project }) => ({ key, sessionId, agent, title, workspaceId, workspaceName, project }))
+const pins = (all) => ['b', 'a', 'e'].map((k) => all.find((r) => r.key === k)).map(({ key, sessionId, agent, title, workspaceId, workspaceName, project, bot }) => ({ key, sessionId, agent, title, workspaceId, workspaceName, project, ...(bot && { bot }) }))
 
 // 최근에 닫은 세션 칸 (예시 하나)
 const closedList = (lang) => {
@@ -62,13 +63,13 @@ writeFileSync(join(work, 'panel.html'), panelPage)
 
 const SHOTS = [
   { file: 'screenshot-light.png', lang: 'en', theme: 'light', title: 'One glance, every agent',
-    bullets: ['Approval requests first, with what they ask', 'Pin a session with the pink bow and it keeps its place', 'Everything else folds into one folder per project', 'Click a chip to jump to its terminal'] },
+    bullets: ['Approval requests first, with what they ask', 'Pin a session with the pink bow and it keeps its place', 'One folder per project, and one per bot', 'Click a chip to jump to its terminal'] },
   { file: 'screenshot-settings.png', lang: 'en', theme: 'light', settings: true, title: 'Make it yours',
     bullets: ['Your own picture instead of Dam', 'One picture for every state, or one per state', 'Another picture for the folders, if you like', 'Choose the character size and the tab order', 'Pictures stay on this computer'] },
   { file: 'screenshot-dark.png', lang: 'en', theme: 'dark', title: 'Follows your Orca theme',
     bullets: ['Light and dark', 'English, 한국어, 中文, 日本語', 'Status bar count + Cmd+Option+L jumps to the oldest approval'] },
   { file: 'screenshot-ko.png', lang: 'ko', theme: 'light', title: '한눈에 보는 에이전트',
-    bullets: ['승인이 필요한 세션을 맨 위에, 무엇을 묻는지까지', '분홍 리본으로 꽂은 세션은 늘 같은 자리에', '나머지는 프로젝트별 폴더에 개수와 함께', '칩을 누르면 그 터미널로 이동'] },
+    bullets: ['승인이 필요한 세션을 맨 위에, 무엇을 묻는지까지', '분홍 리본으로 꽂은 세션은 늘 같은 자리에', '나머지는 봇별, 프로젝트별 폴더로', '칩을 누르면 그 터미널로 이동'] },
   { file: 'screenshot-settings-ko.png', lang: 'ko', theme: 'light', settings: true, title: '내 마음대로',
     bullets: ['담이 대신 내 그림', '한 장으로 모든 상태, 또는 상태마다 따로', '폴더에는 다른 그림도', '캐릭터 크기와 탭 순서도 내가 정하기', '그림은 이 컴퓨터에만 저장'] },
 ]
@@ -149,9 +150,9 @@ const PICTURE = `(async () => { const c = document.createElement('canvas'); c.wi
 // 묶은 목록이라 보이는 칩은 셋: 내 차례 둘(승인·멈춤) + 펼쳐진 '보고 있는 폴더'의 하나 (나머지는 책갈피 줄)
 for (const s of SHOTS) {
   const snapRows = rows(s.lang)
-  const counts = { all: 6, waiting: 1, stopped: 1, done: 1, working: 2, idle: 1 }
+  const counts = { all: 7, waiting: 1, stopped: 1, done: 2, working: 2, idle: 1 }
   const snap = encodeURIComponent(JSON.stringify({ rev: 1, rows: snapRows, counts, closed: closedList(s.lang), pins: pins(snapRows) }))
-  const url = base + '/panel.html?lang=' + s.lang + '&theme=' + s.theme + '&snap=' + snap + '&zoom=0.78' // 설정 칸은 여섯 칸이 한 줄에, 목록은 맨 위 바와 탭 여섯 개가 한 줄씩 + 최근에 닫은 세션 칸까지 들어가게
+  const url = base + '/panel.html?lang=' + s.lang + '&theme=' + s.theme + '&snap=' + snap + (s.settings ? '&zoom=0.78' : '&zoom=0.72') // 설정 칸은 여섯 칸이 한 줄에, 목록은 맨 위 바와 탭 여섯 개가 한 줄씩 + 최근에 닫은 세션 칸까지 들어가게
   writeFileSync(join(work, 'frame.html'), frame(s, url))
   await send('Page.navigate', { url: base + '/frame.html?' + Date.now() })
   await sleep(300)

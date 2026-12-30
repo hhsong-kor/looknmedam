@@ -19,7 +19,7 @@
 <p align="center">
   <img src="https://img.shields.io/badge/Orca-plugin-E8590C?style=flat-square" alt="Orca plugin" />
   <img src="https://img.shields.io/badge/license-MIT-22c55e?style=flat-square" alt="MIT license" />
-  <img src="https://img.shields.io/badge/version-0.26.0-0891b2?style=flat-square" alt="Version 0.26.0" />
+  <img src="https://img.shields.io/badge/version-0.27.0-0891b2?style=flat-square" alt="Version 0.27.0" />
   <img src="https://img.shields.io/badge/network-none-475569?style=flat-square" alt="No network requests" />
 </p>
 
@@ -61,6 +61,7 @@ Orca shows agent state on tabs, on worktree cards and in its Agents feed. That t
   - The bar at the top has three icons and no text: ⚙ settings, a speech bubble (send feedback) and ☆ (star on GitHub). Hover an icon, or move keyboard focus to it, and a description of what it does shows right away. There is no refresh button: the list updates itself when a state changes, and if the list cannot be read the panel tries again after 3 seconds.
   - Approval chips pulse with an orange border and show the last few lines of the terminal (what the agent is asking). Done chips have a green border, stopped chips a red one.
   - Under `All`, approval and stopped sessions stay open at the top as **Your turn**. The rest is grouped into folders, one per project, even when its sessions run in different workspaces (worktrees); sessions without a project are grouped by workspace. Each folder is one row: a small folder with your character's face looking out, its name, and a pill per state with its count (`Done 4`, `Working 2`). The face shows the state that comes first in your order. Where the panel is too narrow for the name, the pills shrink to colored dots with numbers, and a longer name wraps beside them, so the name stays readable. Inside a folder, the second line of each chip names its workspace, unless it has the same name as the folder. Only the folder with the workspace you are viewing starts unfolded. Click a folder to fold or unfold it, or use **Collapse all** / **Expand all**. What you fold or unfold yourself is remembered and wins over that default, also when you go to a workspace in that folder later. The other tabs show a plain list, and **⚙ Settings** → *List layout* → *One list* brings the plain list back under `All` too.
+  - Orca bots get a **Bots** section of their own, above **Folders**: one folder per bot, with `bot` written on its front. Where bots and other sessions are listed together (Your turn, Bookmarks, the other tabs, One list), a small `bot` mark stands before the bot's name. **Collapse all** / **Expand all** in each title works on that section only. Without bot sessions the list looks the same as before.
   - Order: approval → stopped → done → working → seen; within a group, the one waiting longest comes first.
   - Click a chip to jump to its terminal. Opening a done or stopped chip, or pressing `✓`, moves it to `Seen`. **✓✓ Mark all done as seen**, on the right of the list's title row under `All` and `Done`, does it for every done chip (stopped ones stay). Its label gets shorter in a narrow panel, down to just ✓✓, and it is hidden while nothing is done.
   - A done or stopped session also moves to `Seen` when you look at it in Orca itself, without the panel. It follows the eye icon. One that was in another workspace or behind another tab moves once you go to it and stay for about 1.5 seconds (passing through does not count). One that finishes on the screen you are viewing stays until you switch to another tab or workspace, so that what finished while you were away still shows as `Done` when you come back; switching away right as it finishes leaves it as `Done`. In a workspace with two or more terminals the count starts once the front tab has been read again after the move, so it takes a little longer, and it starts over if the computer sleeps in between. A tab switch inside a workspace is noticed within about 3 seconds while the panel is open and within about 30 seconds while it is closed. While you are viewing a chat, file or browser tab the eye is also on the first terminal tab, so a done session there counts as seen too, and a move from the first terminal tab to such a tab goes unnoticed. A screen change made by a program rather than by you counts the same way. Without the `orca` command this works only in workspaces with at most one terminal. A session moved by mistake is still under the `Seen` tab, and **⚙ Settings** → *Seen* turns this off.
@@ -120,7 +121,7 @@ Since 0.20.0 the keep and notification settings are no longer in Orca Settings �
 
 - No network requests, no external fonts or scripts, no analytics.
 - Terminal text is read only for the last lines of a chip waiting for approval and the bottom lines of long-running ones. It is shown, never stored or sent.
-- Saved, in the plugin's own storage on this computer: seen, removed and stopped sessions, recently closed sessions (title, workspace and project names, agent and session ID; removed a day after closing, at the next check while Orca runs), bookmarks (the same details, kept until you remove them, at most 30), the language, your character pictures (and the picture in the folders), the character size, the color of the workspace you are viewing, the list layout, the folders you folded or unfolded (by project ID, or by workspace ID without a project; the latter is forgotten when you remove the workspace while the plugin runs, and at most about 200 are kept), your order, how long to keep finished sessions, your notification choices and whether viewing in Orca marks as seen, and the last version whose update notice you closed.
+- Saved, in the plugin's own storage on this computer: seen, removed and stopped sessions, recently closed sessions (title, workspace and project names, agent and session ID; removed a day after closing, at the next check while Orca runs), bookmarks (the same details and whether it is a bot's, kept until you remove them, at most 30), the language, your character pictures (and the picture in the folders), the character size, the color of the workspace you are viewing, the list layout, the folders you folded or unfolded (by project ID, or by workspace ID without a project; the latter is forgotten when you remove the workspace while the plugin runs, and at most about 200 are kept), your order, how long to keep finished sessions, your notification choices and whether viewing in Orca marks as seen, and the last version whose update notice you closed.
 - The feedback and ☆ buttons and *What's new* only open a GitHub page in your browser (a prefilled issue, this repository, or the release notes). Nothing leaves your computer until you submit or star it yourself.
 
 <a id="install"></a>
@@ -135,7 +136,7 @@ Since 0.20.0 the keep and notification settings are no longer in Orca Settings �
 |---|---|
 | `agent:read` | Receive agent status changes |
 | `agent:launch` | Reopen a recently closed session in a new tab, only when you press ↻ Reopen, or a closed bookmarked session, only when you press Resume |
-| `workspace:read` | Read workspace names and the agents in them |
+| `workspace:read` | Read workspace names, their folder paths (only to tell which ones are bots) and the agents in them |
 | `workspace:write` | Jump to a terminal (or workspace) when you click a chip; open the sidebar |
 | `terminal:read` | Read the last few lines of a terminal waiting for approval (again every 3 to 10 seconds, to notice that you approved), and the bottom lines of long-running ones (shown only, never stored) |
 | `history:read` | Read session titles of chat-pane agents (not the conversation) |
@@ -163,7 +164,7 @@ orca plugin dev watch . --json   # load into Orca and reload on save
 ```
 
 - `src/sessions.ts`: grouping, sorting, status-bar text, notification rules, preview lines (pure functions)
-- `src/groups.ts`: Your turn and the project folders, what is folded, their HTML (pure functions)
+- `src/groups.ts`: Your turn, the bot folders and the project folders, what is folded, their HTML (pure functions)
 - `src/closed.ts`: the recently closed list: keep for a day, at most 10, read what was saved (pure functions)
 - `src/pins.ts`: bookmarks: order, limit, read what was saved, match them to the listed sessions (pure functions)
 - `src/worker.ts`: builds the worker parts, connects them, registers shortcut and commands. The parts are in `src/worker/`:

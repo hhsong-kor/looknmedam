@@ -141,9 +141,9 @@ type Messages = {
   reopenFailed: string
   /** 묶은 목록의 맨 위 칸: 승인·멈춤 세션 */
   myTurn: string
-  /** 묶은 목록의 폴더 칸 제목 */
   /** 봇 폴더들의 칸 제목 */
   botsTitle: string
+  /** 묶은 목록의 폴더 칸 제목 */
   groupsTitle: string
   foldAll: string
   unfoldAll: string
