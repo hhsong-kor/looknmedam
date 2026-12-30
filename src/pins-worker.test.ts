@@ -3,7 +3,7 @@ import { assert, hostError, mockHost, mountWorker, test, type MockHost } from 'o
 import { MAX_PINS, type Pin } from './pins'
 import type { Snapshot } from './protocol'
 import * as main from './worker'
-import { CLI } from './worker'
+import { CLI } from './worker/config'
 
 CLI.run = async () => ({ ok: false, reason: 'none', message: '' })
 

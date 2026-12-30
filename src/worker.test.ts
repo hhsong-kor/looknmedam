@@ -2,7 +2,8 @@
 import { assert, hostError, mockHost, mountWorker, test, type MockHost } from 'orca/testing'
 import type { CliResult } from './cli'
 import * as main from './worker'
-import { CLI, PREVIEW_LINES, projectOf, TIMING, WAIT_LINES } from './worker'
+import { CLI, PREVIEW_LINES, TIMING, WAIT_LINES } from './worker/config'
+import { projectOf } from './worker/core'
 import { PLUGIN_VERSION } from './report'
 
 // 테스트는 실제 orca 명령을 실행하지 않는다. 기본은 "명령을 못 찾음" (= 0.15.1 과 같은 동작).
