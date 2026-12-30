@@ -17,6 +17,15 @@ function fakeStorage() {
   return { reads, log, use: (v: unknown) => void log.push(`화면 ${v}`) }
 }
 
+/** 읽기가 곧 끝나는지 본다. 끝나지 않는 약속을 그냥 기다리면 테스트가 실패하지 않고 멈춘다 (러너의 제한 시간까지) → 1초 뒤에 실패로 끝낸다 */
+function soon<T>(work: Promise<T>): Promise<T> {
+  let timer: ReturnType<typeof setTimeout> | undefined
+  const late = new Promise<never>((_, fail) => {
+    timer = setTimeout(() => fail(new Error('읽기가 끝나지 않는다')), 1_000)
+  })
+  return Promise.race([work, late]).finally(() => clearTimeout(timer))
+}
+
 test('설정 저장: 화면을 먼저 바꾸고 저장하며, 저장하지 못해도 실패하지 않는다', async () => {
   const { log, use } = fakeStorage()
   await storedSetting<string>('size', use).save('large')
@@ -27,7 +36,7 @@ test('설정 읽기: 못 읽으면 지금 값을 그대로 둔다 (기본값으�
   const { reads, log, use } = fakeStorage()
   const first = storedSetting('order', use).load()
   reads[0].fail()
-  await first
+  await soon(first)
   assert.deepEqual(log, [])
 })
 
@@ -38,12 +47,12 @@ test('설정 읽기: 읽는 사이에 사람이 값을 바꿨으면 읽은 옛 �
   await size.save('고른 크기')
   log.length = 0
   reads[0].ok('옛 크기')
-  await slow
+  await soon(slow)
   assert.deepEqual(log, [])
   // 바꾼 뒤에 시작한 읽기는 쓴다
   const later = size.load()
   reads[1].ok('새 크기')
-  await later
+  await soon(later)
   assert.deepEqual(log, ['화면 새 크기'])
 })
 
@@ -53,7 +62,7 @@ test('설정 읽기: 겹친 읽기가 거꾸로 끝나도 마지막에 시작한
   const loads = [view.load(), view.load()]
   reads[1].ok('새 색')
   reads[0].ok('옛 색')
-  await Promise.all(loads)
+  await soon(Promise.all(loads))
   assert.deepEqual(log, ['화면 새 색'])
 })
 
@@ -62,7 +71,7 @@ test('설정 읽기: 저장하면 읽던 것을 버리고 기다리던 쪽을 �
   const layout = storedSetting<string>('layout', use)
   const waiting = layout.load()
   await layout.save('flat')
-  await waiting // 읽기가 끝나지 않았어도 끝난다
+  await soon(waiting) // 읽기가 끝나지 않았어도 끝난다
   reads[0].ok('groups')
   await Promise.resolve()
   assert.deepEqual(log, ['화면 flat', '저장 layout=flat'])
