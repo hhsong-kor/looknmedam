@@ -1,0 +1,10 @@
+// 테스트용: 패널 코드(src/panel.ts 와 src/panel/)를 글자로 이어 붙여 읽는다.
+// 패널은 화면 요소가 있어야 돌아서, 테스트는 코드에 그 규칙이 남아 있는지를 글자로 본다
+// @ts-expect-error 플러그인 타입에는 Node 가 없지만 orca plugin test 는 Node 에서 돈다
+import { readdirSync, readFileSync } from 'node:fs'
+
+export function panelSource(): string {
+  const parts = (readdirSync(new URL('./panel/', import.meta.url)) as string[]).filter((f) => f.endsWith('.ts') && !f.endsWith('.test.ts')).sort()
+  const read = (f: string): string => readFileSync(new URL(f, import.meta.url), 'utf8')
+  return ['./panel.ts', ...parts.map((f) => `./panel/${f}`)].map(read).join('\n')
+}

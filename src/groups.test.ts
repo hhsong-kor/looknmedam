@@ -1,11 +1,11 @@
 // 목록 묶기: 내 차례 + 프로젝트별 폴더, 접힘 기억 (순수 함수)
-// @ts-expect-error 플러그인 타입에는 Node 가 없지만 orca plugin test 는 Node 에서 돈다
-import { readFileSync } from 'node:fs'
 import { assert, test } from 'orca/testing'
 import { DAM, type Art } from './characters'
 import { chipHtml, esc, listItems } from './chips'
 import { settingsHtml, DEFAULT_VIEW } from './custom'
 import { anyOpen, capFolds, COUNT_SHAPES, DAM_FOLDER, damFace, faceKind, fitCounts, focusTargets, foldMemory, folderHtml, folderPicture, groupKey, groupRows, latestRead, layoutSectionHtml, listEntries, MAX_FOLDS, movedHeads, nameFits, tipAbove, parseFolds, parseLayout, patchList, removedKeys, retryRead, settledWithin, SHAPE_CLASSES, withFolds, withoutFolds, type CountShape, type Folds } from './groups'
+import { panelSource } from './panel-source'
+import { STYLE as PANEL_STYLE } from './panel/style'
 import { MESSAGES, t, type Lang } from './i18n'
 import { countByCategory, DEFAULT_ORDER, sortRows, type Kind, type Row } from './sessions'
 
@@ -859,8 +859,8 @@ test('목록 모양: 저장 값 검사, 설정 화면, 네 언어', () => {
 })
 
 // ── 폴더 속 담이 (0.24): 머리 줄 왼쪽의 폴더 그림, 상태 알약 ──────────────────────────────────────────
-const PANEL = readFileSync(new URL('./panel.ts', import.meta.url), 'utf8')
-const STYLE: string = PANEL.slice(PANEL.indexOf('const STYLE = `')).split('`')[1].replace(/\/\*[\s\S]*?\*\//g, '')
+const PANEL = panelSource()
+const STYLE: string = PANEL_STYLE.replace(/\/\*[\s\S]*?\*\//g, '')
 /** 패널 STYLE 에서 그 선택자에 걸리는 규칙들의 선언을 이어 붙인 것 (없으면 '') */
 const rule = (selector: string): string =>
   [...STYLE.matchAll(/([^{}]+)\{([^{}]*)\}/g)].filter((x) => x[1].split(',').map((v) => v.trim()).includes(selector)).map((x) => x[2]).join('')
