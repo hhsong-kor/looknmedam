@@ -29,6 +29,9 @@ export type Row = {
   project?: string
   /** 그 프로젝트의 Orca id (workspace.list 의 projectId). 같은 프로젝트의 워크스페이스를 폴더 하나에 모을 때 쓴다. 모르거나 프로젝트가 없으면 넣지 않는다 */
   projectId?: string
+  /** Orca 봇의 줄 (워커가 워크스페이스 경로로 안다: src/worker/core.ts). 봇일 때만 넣는다.
+   *  봇은 모두 Orca 의 한 프로젝트("Bots")에 들어 있어, 봇의 줄에는 project·projectId 를 싣지 않는다 → 봇마다 폴더가 하나이고 자리 이름은 봇 이름뿐이다 */
+  bot?: true
   title: string
   agent: string | null
   state: AgentState

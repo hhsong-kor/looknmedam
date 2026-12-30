@@ -1,6 +1,6 @@
 // 목록과 탭 줄을 화면에 놓는다: 바뀐 줄만 갈아 끼우고, 너비에 맞는 글자 모양을 재어 고른다
 import { firstFit } from '../chips'
-import { anyOpen, fitCounts, groupRows, nameFits, patchList, SHAPE_CLASSES, tipAbove, type Drawn, type Entry } from '../groups'
+import { anyOpen, fitCounts, FOLD_BUTTONS, groupRows, nameFits, patchList, SHAPE_CLASSES, tipAbove, type Drawn, type Entry } from '../groups'
 import { pinnedKeys } from '../pins'
 import { sortRows } from '../sessions'
 import { $, fromHtml } from './dom'
@@ -8,13 +8,13 @@ import { dataSelector } from './focus'
 import { foldMem, folds, order } from './look'
 import { state } from './state'
 
-/** 묶음 머리 줄은 내용이 바뀌어도 새로 만들지 않고 고쳐 쓴다: 버튼과 폴더 틀은 그대로 두고, 속성(접힘·보고 있는 곳)과 바뀐 조각(폴더 속 그림, 이름·알약)만 바꾼다.
+/** 묶음 머리 줄은 내용이 바뀌어도 새로 만들지 않고 고쳐 쓴다: 버튼과 폴더 틀은 그대로 두고, 속성(접힘·보고 있는 곳)과 바뀐 조각(폴더 속 그림, 앞판, 이름·알약)만 바꾼다.
  *  같은 버튼이 남아야 접고 펼 때 폴더가 움직이고(CSS transition), 키보드 포커스가 그 자리에 남고, 움직이는 그림이 처음부터 다시 돌지 않는다.
  *  머리 줄이 아니거나 모양이 다르면 false (그때는 새로 만든다) */
 function patchHead(el: Element, html: string): boolean {
   if (!el.classList.contains('gh')) return false
   const next = fromHtml(html)
-  const parts = (root: Element | null) => [root?.querySelector('.fo > .fa'), root?.querySelector('.gx')]
+  const parts = (root: Element | null) => [root?.querySelector('.fo > .fa'), root?.querySelector('.fo > .fr'), root?.querySelector('.gx')]
   const [was, now] = [parts(el), parts(next)]
   if (!next?.classList.contains('gh') || [...was, ...now].some((part) => !part)) return false
   for (const a of [...el.attributes]) if (!next.hasAttribute(a.name)) el.removeAttribute(a.name)
@@ -129,8 +129,9 @@ export function foldClick(t: HTMLElement): boolean {
     void foldMem.fold(folds, [head.dataset.fold as string], head.getAttribute('aria-expanded') !== 'true')
     return true
   }
-  if (t.id !== 'foldAll') return false
-  const { groups } = groupRows(sortRows(state.rows, order), folds, pinnedKeys(state.pins))
+  if (!Object.hasOwn(FOLD_BUTTONS, t.id)) return false
+  const bots = FOLD_BUTTONS[t.id as keyof typeof FOLD_BUTTONS]
+  const groups = groupRows(sortRows(state.rows, order), folds, pinnedKeys(state.pins)).groups.filter((g) => g.bot === bots)
   void foldMem.fold(folds, groups.map((g) => g.key), !anyOpen(groups))
   return true
 }

@@ -10,7 +10,7 @@ import { inTurn } from './time'
 export type Pins = ReturnType<typeof createPins>
 
 export function createPins(core: Core, store: Store) {
-  const { orca, rows, names, sessionOf, removedWorkspaces, closedOn, logError } = core
+  const { orca, rows, names, isBot, sessionOf, removedWorkspaces, closedOn, logError } = core
   const { hidden, unloaded, load } = store
   /** 책갈피의 세션 id → 그 세션의 줄 key. 같은 세션이 두 탭에 있으면 처음 고른 줄에 머문다 (다시 읽을 때마다 오가지 않게) */
   const pinRows = new Map<string, string>()
@@ -38,7 +38,8 @@ export function createPins(core: Core, store: Store) {
     const row = pinRow(p.sessionId)
     if (row) return { ...pinOf(row, p.sessionId, p), key: row.key }
     const ws = p.workspaceId
-    const base = { ...p, workspaceName: (ws && names.get(ws)) || p.workspaceName }
+    const { project, bot: _b, ...rest } = p
+    const base = { ...rest, workspaceName: (ws && names.get(ws)) || p.workspaceName, ...(isBot(ws, p) ? { bot: true as const } : project ? { project } : {}) }
     if (openedPins.has(p.sessionId)) return { ...base, open: 'opened' }
     // 그 워크스페이스를 못 읽었으면 닫혔는지 알 수 없다
     if (ws && (core.unread.has(ws) || (!names.has(ws) && !core.listedAll && !removedWorkspaces.has(ws)))) return { ...base, open: 'checking' }

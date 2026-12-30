@@ -1,8 +1,9 @@
 // 전체 다시 읽기(sync): 모든 워크스페이스의 에이전트를 읽어 목록을 맞춘다
 import type { HostResult } from 'orca/host'
 import { liveClosed } from '../closed'
+import type { Row } from '../sessions'
 import type { Candidate, Closing } from './closing'
-import { isWaiting, projectOf, type Core, type Workspace } from './core'
+import { isBotPath, isWaiting, projectOf, type Core, type Workspace } from './core'
 import type { List } from './list'
 import type { Pins } from './pins'
 import type { Prefs } from './prefs'
@@ -26,7 +27,7 @@ export type Sync = ReturnType<typeof createSync>
 export function createSync(
   core: Core, store: Store, parts: { pins: Pins; list: List; tabs: Tabs; screens: Screens; rows: Rows; seen: Seen; closing: Closing; titles: Titles; prefs: Prefs }, boot: Promise<void>
 ) {
-  const { orca, rows, names, projects, projectIds, workspaceInfo, sessionAlias, lastSession, sessionAt, sessionUnsure, knowSession, touchedGen, removedWorkspaces, minor, logError } = core
+  const { orca, rows, names, projects, projectIds, bots, workspaceInfo, sessionAlias, lastSession, sessionAt, sessionUnsure, knowSession, touchedGen, removedWorkspaces, minor, logError } = core
   const { settleMarks, dropClosed, saveDismissed, saveHidden, saveStops, savePanes, saveClosed, unloaded, turned, judged, load } = store
   const { tabs, screens } = parts
   const { openedPins, checkOpenedPins, refreshPins } = parts.pins
@@ -57,11 +58,13 @@ export function createSync(
     names.clear()
     projects.clear()
     projectIds.clear()
+    bots.clear()
     for (const w of workspaces) {
       names.set(w.id, w.name)
       const project = projectOf(w)
       if (project) projects.set(w.id, project)
       if (w.projectId) projectIds.set(w.id, w.projectId)
+      if (isBotPath(w.path)) bots.add(w.id)
     }
     // 최근에 닫은 세션: 하루가 지난 것과, 지운 워크스페이스의 것(다시 열 곳이 없다)은 뺀다
     store.closed = liveClosed(store.closed, Date.now()).filter((c) => !core.listedAll || names.has(c.workspaceId))
@@ -160,7 +163,9 @@ export function createSync(
       prev &&
       (sameWait || touchedGen.get(key) === pass.gen || (touchedGen.has(key) && a.state !== prev.state && a.stateStartedAt < prev.since))
     ) {
-      rows.set(key, { ...prev, ...meta, ...(chat ? { chat: true } : {}) })
+      const kept: Row = { ...prev, ...meta, ...(chat ? { chat: true } : {}) }
+      delete kept[meta.bot ? 'projectId' : 'bot'] // 앞의 줄에만 있던 것이 남지 않게: 봇이면 프로젝트가 없고, 봇이 아니면 봇 표시가 없다
+      rows.set(key, kept)
       return
     }
     // 목록이 앞서 알려 준 완료보다 뒤에 시작된 완료 = 그 사이 다시 일하고 새로 끝났다 (작업 중 이벤트를 받지 못했다) → 확인함·×·멈춤을 풀고 새 완료로 올린다.

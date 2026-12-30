@@ -15,6 +15,8 @@ export type Pin = {
   workspaceId: string | null
   workspaceName: string
   project?: string
+  /** Orca 봇의 세션 (Row 의 bot 과 같다: project 는 두지 않는다) */
+  bot?: true
   /** Orca 채팅. 플러그인 API 로는 채팅을 다시 열 수 없어 워크스페이스만 연다 */
   chat?: true
 }
@@ -48,6 +50,7 @@ export function parsePins(v: unknown): Pin[] {
       workspaceId: text(o.workspaceId) ? o.workspaceId : null,
       workspaceName: text(o.workspaceName) ? o.workspaceName : '',
       ...(text(o.project) ? { project: o.project } : {}),
+      ...(o.bot === true ? { bot: true as const } : {}),
       ...(o.chat === true ? { chat: true as const } : {})
     })
   }
@@ -56,7 +59,7 @@ export function parsePins(v: unknown): Pin[] {
 
 /** 그 줄의 세션을 꽂을 때 저장할 것. was: 이미 꽂혀 있으면 그 값 (줄에 아직 없는 이름은 앞서 알던 것을 둔다) */
 export function pinOf(row: Row, sessionId: string, was?: Pin): Pin {
-  const project = row.project?.trim() || was?.project
+  const project = row.bot ? undefined : row.project?.trim() || was?.project
   return {
     sessionId,
     agent: row.agent ?? was?.agent ?? null,
@@ -64,6 +67,7 @@ export function pinOf(row: Row, sessionId: string, was?: Pin): Pin {
     workspaceId: row.workspaceId ?? was?.workspaceId ?? null,
     workspaceName: row.workspaceName || was?.workspaceName || '',
     ...(project ? { project } : {}),
+    ...(row.bot ? { bot: true as const } : {}),
     ...(row.chat ? { chat: true as const } : {})
   }
 }
