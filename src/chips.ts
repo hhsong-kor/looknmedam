@@ -35,6 +35,9 @@ export function splitProject(name: string): [head: string, tail: string] {
   return name.length > PROJECT_TAIL + 4 ? [name.slice(0, -PROJECT_TAIL), name.slice(-PROJECT_TAIL)] : [name, '']
 }
 
+/** 봇의 세션이라는 표시. 봇과 일반 세션이 섞이는 곳에서 워크스페이스 이름 바로 앞에 둔다. 네 언어에서 같은 글자이고, 화면 낭독기도 이 글자를 읽는다 */
+const botMark = (of: { bot?: true }): string => (of.bot ? '<span class="bt">bot</span>' : '')
+
 /** 칩 둘째 줄: 프로젝트 › 워크스페이스 · 채팅 · 시간. 좁으면 프로젝트(가운데)부터, 다음 워크스페이스(끝)를 줄인다.
  *  inFolder: 폴더 안의 칩이면 그 폴더의 이름. 프로젝트는 머리 줄에 있으니 워크스페이스 이름만 쓰고, 그것도 폴더 이름과 같으면 뺀다 */
 export function subHtml(row: Row, now: number, lang: Lang, inFolder?: string): string {
@@ -50,7 +53,7 @@ export function subHtml(row: Row, now: number, lang: Lang, inFolder?: string): s
   const viewing = row.here ? `<span class="sr"> (${esc(row.behind ? m.viewingOther : m.viewing)})</span>` : ''
   const rest = `${row.chat ? `${esc(m.chat)} · ` : ''}${ago(row.since, now, lang)}`
   if (inFolder === workspace) return `<span class="sub"><span class="rest">${rest}</span>${viewing}</span>`
-  return `<span class="sub">${pj}<span class="ws">${esc(workspace)}</span>${viewing}<span class="rest">&nbsp;· ${rest}</span></span>`
+  return `<span class="sub">${pj}${inFolder === undefined ? botMark(row) : ''}<span class="ws">${esc(workspace)}</span>${viewing}<span class="rest">&nbsp;· ${rest}</span></span>`
 }
 
 /** 지금 보고 있는 워크스페이스 칩의 제목 앞 눈 아이콘 */
@@ -95,7 +98,7 @@ export function markHtml(pin: PinView, row: Row | undefined, now: number, art: A
   const workspace = (row ?? pin).workspaceName || m.currentWorkspace
   const project = (row ?? pin).project?.trim() || workspace
   const place = placeOf({ workspaceName: workspace, project }, workspace)
-  const face = `${artHtml(picture)}${name}<span class="mkp">${esc(project)}</span>`
+  const face = `${artHtml(picture)}${name}${botMark(row ?? pin)}<span class="mkp">${esc(project)}</span>`
   if (!row) {
     const todo: Record<PinOpen, string> = { resume: m.markResume, workspace: m.markWorkspace, opened: m.markOpened, checking: m.markChecking, none: m.markNone }
     const open = pin.open ?? 'checking'

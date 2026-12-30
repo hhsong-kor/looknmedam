@@ -209,7 +209,7 @@ export function removedKeys(e: { workspaceId: string; workspaceListId?: string }
 /** 내 차례(승인·멈춤)인가 */
 const isTurn = (r: Row): boolean => ['waiting', 'stopped'].includes(categoryOf(r))
 
-export type Group = { key: string; rows: Row[]; here: boolean; open: boolean }
+export type Group = { key: string; rows: Row[]; bot: boolean; here: boolean; open: boolean }
 
 /** 정렬된 목록을 내 차례(승인·멈춤)와 묶음(groupKey)으로 나눈다. 세션 하나는 한 곳에만 들어간다.
  *  묶음 순서는 남은 첫 세션이 앞선 순서, 안의 순서는 받은 그대로.
@@ -230,7 +230,7 @@ export function groupRows(sorted: readonly Row[], folds: Folds, taken: ReadonlyS
     if (list) list.push(r)
     else byKey.set(key, [r])
   }
-  const groups = [...byKey].map(([key, rows]) => ({ key, rows, here: here.has(key), open: Object.hasOwn(folds, key) ? folds[key] : here.has(key) }))
+  const groups = [...byKey].map(([key, rows]) => ({ key, rows, bot: rows.some((r) => r.bot), here: here.has(key), open: Object.hasOwn(folds, key) ? folds[key] : here.has(key) }))
   return { turn, groups }
 }
 
@@ -247,11 +247,15 @@ export const folderPicture = (picture: string): string =>
 const FOLDER_BACK =
   '<svg class="bk" viewBox="0 0 36 25"><path d="M1.5 5a3.5 3.5 0 0 1 3.5-3.5h8l3.5 3.5h14.5a3.5 3.5 0 0 1 3.5 3.5v12a3.5 3.5 0 0 1-3.5 3.5h-26a3.5 3.5 0 0 1-3.5-3.5z" fill="var(--fd-back)" stroke="var(--fd-line)" stroke-width="1.3"/></svg>'
 const FOLDER_FRONT =
-  '<svg class="fr" viewBox="0 0 36 13"><rect x="1.5" y="1" width="33" height="11" rx="3.5" fill="var(--fd)" stroke="var(--fd-line)" stroke-width="1.3"/></svg>'
+  '<rect x="1.5" y="1" width="33" height="11" rx="3.5" fill="var(--fd)" stroke="var(--fd-line)" stroke-width="1.3"/>'
+/** 봇 폴더의 앞판에 쓰는 "bot". 글꼴로는 이 크기(높이 6px)에서 뭉개져 선으로 그린다. 앞판 말고는 자리를 차지하지 않는다 */
+const FOLDER_BOT =
+  '<path d="M9.2 2.7v7.4M9.2 7.7a2.4 2.4 0 1 1 4.8 0a2.4 2.4 0 1 1-4.8 0M16.4 7.7a2.4 2.4 0 1 1 4.8 0a2.4 2.4 0 1 1-4.8 0M24.8 3v5.4q0 1.7 1.8 1.7M23 5.4h3.8" fill="none" stroke="var(--fd-ink)" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/>'
 
 /** 폴더 그림: 틀(뒷판·앞판)은 고정이고 그 사이의 그림(folderPicture)만 바뀐다. 묶음 머리 줄과 설정 화면의 미리보기가 쓴다.
  *  이름과 상태는 글자로 따로 알리므로 화면 낭독기에는 읽히지 않는다 */
-export const folderHtml = (inner: string): string => `<span class="fo" aria-hidden="true">${FOLDER_BACK}${inner}${FOLDER_FRONT}</span>`
+export const folderHtml = (inner: string, bot = false): string =>
+  `<span class="fo" aria-hidden="true">${FOLDER_BACK}${inner}<svg class="fr${bot ? ' bot' : ''}" viewBox="0 0 36 13">${FOLDER_FRONT}${bot ? FOLDER_BOT : ''}</svg></span>`
 
 /** 내 그림이 없을 때 폴더에 넣는 그림: 상태마다 담이 얼굴 */
 export const DAM_FOLDER: Art = {
@@ -311,8 +315,8 @@ function headHtml(g: Group, name: string, lang: Lang, order: readonly Kind[], fo
   ).join('')
   return (
     `<button class="gh${g.here ? ' here' : ''}" type="button" data-fold="${esc(g.key)}" aria-expanded="${g.open}" title="${esc(name)}">` +
-    folderHtml(folder[faceKind(g.rows, order)]) +
-    `<span class="gx"><span class="gn"><b class="gw">${esc(name)}</b>${g.here ? `<span class="sr"> (${esc(m.viewingInside)})</span>` : ''}</span>` +
+    folderHtml(folder[faceKind(g.rows, order)], g.bot) +
+    `<span class="gx"><span class="gn">${g.bot ? '<span class="sr">bot </span>' : ''}<b class="gw">${esc(name)}</b>${g.here ? `<span class="sr"> (${esc(m.viewingInside)})</span>` : ''}</span>` +
     `<span class="gc">${counts}</span></span></button>`
   )
 }
@@ -407,6 +411,9 @@ function markEntries(pins: readonly PinView[] | null, sorted: readonly Row[], no
   ]
 }
 
+/** '모두 접기·펼치기' 버튼의 id → 봇 칸의 것인가. 누르면 자기 칸의 폴더만 접고 편다 (패널의 foldClick) */
+export const FOLD_BUTTONS = { foldBots: true, foldAll: false } as const
+
 /** 목록에 그릴 줄들. 묶는 것은 '전체' 탭의 묶기 모양뿐이고, 그 밖에는 listItems 그대로.
  *  folder: 묶음 머리 줄의 폴더에 넣을 그림 (상태마다. 패널이 folderArtOf 로 고른다).
  *  pins: 책갈피. undefined 면 책갈피를 쓸 수 없는 Orca 라 칸이 없고, null 이면 저장해 둔 것을 못 읽었다. opening: 지금 이어 여는 책갈피의 세션 */
@@ -449,19 +456,20 @@ export function listEntries(
     out.push(...turn.map(chip))
   }
   out.push(...marks(groups.length ? '' : checkAll))
-  if (groups.length) {
-    out.push({
-      key: 'groups',
-      // 완료는 내 차례로 빠지지 않는다 → 완료가 있으면 이 줄이나 책갈피 제목 줄(폴더가 하나도 없을 때)에 버튼이 있다
-      html: titleHtml(m.groupsTitle, groups.length, checkAll +
-        `<button id="foldAll" type="button">${esc(anyOpen(groups) ? m.foldAll : m.unfoldAll)}</button>`)
-    })
-    for (const g of groups) {
+  /** 폴더들의 칸 하나: 제목 줄과 그 폴더들. 폴더가 없으면 칸도 없다 */
+  const section = (key: string, title: string, button: keyof typeof FOLD_BUTTONS, buttons: string): void => {
+    const mine = groups.filter((g) => g.bot === FOLD_BUTTONS[button])
+    if (!mine.length) return
+    out.push({ key, html: titleHtml(title, mine.length, buttons + `<button id="${button}" type="button">${esc(anyOpen(mine) ? m.foldAll : m.unfoldAll)}</button>`) })
+    for (const g of mine) {
       const name = groupName(g.rows, m.currentWorkspace)
       out.push({ key: `head:${g.key}`, html: headHtml(g, name, lang, order, folder) })
       if (g.open) for (const r of g.rows) out.push({ key: `kid:${r.key}`, html: `<div class="kid">${chipHtml(r, now, art, lang, name)}</div>` })
     }
   }
+  // 완료는 내 차례로 빠지지 않는다 → 완료가 있으면 폴더들의 첫 제목 줄이나 책갈피 제목 줄(폴더가 하나도 없을 때)에 '완료 모두 확인'이 있다
+  section('bots', m.botsTitle, 'foldBots', checkAll)
+  section('groups', m.groupsTitle, 'foldAll', groups.some((g) => g.bot) ? '' : checkAll)
   return out
 }
 

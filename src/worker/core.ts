@@ -10,12 +10,16 @@ const DAY_MS = 86_400_000
 
 export const isWaiting = (s: AgentState): s is 'blocked' | 'waiting' => s === 'blocked' || s === 'waiting'
 
-export type Workspace = { id: string; name: string; project?: string | null; projectId?: string | null; status?: { state: string; terminalCount: number } }
+export type Workspace = { id: string; name: string; project?: string | null; projectId?: string | null; path?: string; status?: { state: string; terminalCount: number } }
 
 /** 칩에 보일 프로젝트 이름. Orca 가 준 것만 쓴다 (프로젝트 묶음 폴더처럼 주지 않으면 보이지 않는다) */
 export function projectOf(w: Pick<Workspace, 'project'>): string {
   return w.project?.trim() ?? ''
 }
+
+/** Orca 봇의 폴더인가: .orca/bots/ 바로 아래. 플러그인 API(Application Programming Interface)에는 봇 표시가 없어 경로로 안다 (\\ 와 / 를 모두 받는다).
+ *  경로가 없거나 다른 모양이면 봇이 아닌 것으로 둔다 */
+export const isBotPath = (path: unknown): boolean => typeof path === 'string' && /(^|[\\/])\.orca[\\/]bots[\\/][^\\/]+[\\/]?$/.test(path)
 
 /** host 호출이 거절된 까닭 (Orca 의 오류 코드) */
 export const errorCode = (e: unknown) => (e as { code?: string }).code
@@ -29,6 +33,11 @@ export function createCore(orca: OrcaWorkerApi) {
   const projects = new Map<string, string>()
   /** 워크스페이스 id → 프로젝트 id. 프로젝트가 없거나(폴더 워크스페이스) Orca 가 주지 않으면 없다 */
   const projectIds = new Map<string, string>()
+  /** 봇인 워크스페이스의 id (isBotPath) */
+  const bots = new Set<string>()
+  /** 그 워크스페이스가 봇인가. 마지막으로 읽은 목록에 없으면(잘려 왔거나 아직 못 읽었다) 앞에서 알던 것을 잇는다 */
+  const isBot = (workspaceId: string | null | undefined, prev: { bot?: true } | undefined): boolean =>
+    workspaceId && names.has(workspaceId) ? bots.has(workspaceId) : !!prev?.bot
   /** 줄에 넣을 프로젝트 id. 모르면 필드를 아예 넣지 않는다 (Orca 는 undefined 값이 든 응답을 거절한다) */
   const projectIdOf = (workspaceId: string | null | undefined, prev: Row | undefined): Pick<Row, 'projectId'> => {
     const projectId = (workspaceId && projectIds.get(workspaceId)) || prev?.projectId
@@ -36,11 +45,11 @@ export function createCore(orca: OrcaWorkerApi) {
   }
   /** 줄에 적을 그 워크스페이스의 정보. 마지막으로 읽은 워크스페이스 목록이 우선이고 (이름을 바꾸면 바로 따라간다), 모르면 앞의 줄의 것을 잇는다.
    *  이름을 모르면 빈 값으로 두고, 화면에서 언어에 맞춰 채운다 */
-  const workspaceInfo = (workspaceId: string | null | undefined, prev: Row | undefined): Pick<Row, 'workspaceName' | 'project' | 'projectId'> => ({
-    workspaceName: (workspaceId && names.get(workspaceId)) || prev?.workspaceName || '',
-    project: (workspaceId && projects.get(workspaceId)) || prev?.project || '',
-    ...projectIdOf(workspaceId, prev)
-  })
+  const workspaceInfo = (workspaceId: string | null | undefined, prev: Row | undefined): Pick<Row, 'workspaceName' | 'project' | 'projectId' | 'bot'> => {
+    const workspaceName = (workspaceId && names.get(workspaceId)) || prev?.workspaceName || ''
+    if (isBot(workspaceId, prev)) return { workspaceName, project: '', bot: true }
+    return { workspaceName, project: (workspaceId && projects.get(workspaceId)) || prev?.project || '', ...projectIdOf(workspaceId, prev) }
+  }
   /** 이벤트의 pane 키 → 목록 키 (이벤트에 터미널 id 가 빠져 와도 같은 줄로 모으려고) */
   const paneAlias = new Map<string, string>()
   /** 에이전트 세션 id → 목록 키 */
@@ -85,7 +94,7 @@ export function createCore(orca: OrcaWorkerApi) {
   /** 설정의 기본값. 저장해 둔 값은 prefs.ts 가 읽는다 */
   const defaults = parsePrefs(undefined)
   const core = {
-    orca, rows, names, projects, projectIds, workspaceInfo,
+    orca, rows, names, projects, projectIds, bots, isBot, workspaceInfo,
     paneAlias, sessionAlias, paneHeard, lastSession, sessionAt, sessionUnsure, knowSession, sessionOf,
     touchedGen, removedWorkspaces, minor, closedOn, pinsOn, retryAfter, recentErrors, logError,
     /** 마지막으로 읽은 워크스페이스 목록이 잘리지 않았는가 (아직 못 읽었으면 거짓) */

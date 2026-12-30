@@ -142,6 +142,8 @@ type Messages = {
   /** 묶은 목록의 맨 위 칸: 승인·멈춤 세션 */
   myTurn: string
   /** 묶은 목록의 폴더 칸 제목 */
+  /** 봇 폴더들의 칸 제목 */
+  botsTitle: string
   groupsTitle: string
   foldAll: string
   unfoldAll: string
@@ -282,6 +284,7 @@ export const MESSAGES: Record<Lang, Messages> = {
     reopening: 'Opening…',
     reopenFailed: "Couldn't reopen it",
     myTurn: 'Your turn',
+    botsTitle: 'Bots',
     groupsTitle: 'Folders',
     foldAll: 'Collapse all',
     unfoldAll: 'Expand all',
@@ -410,6 +413,7 @@ export const MESSAGES: Record<Lang, Messages> = {
     reopening: '여는 중…',
     reopenFailed: '열지 못했습니다',
     myTurn: '내 차례',
+    botsTitle: '봇',
     groupsTitle: '폴더',
     foldAll: '모두 접기',
     unfoldAll: '모두 펼치기',
@@ -537,6 +541,7 @@ export const MESSAGES: Record<Lang, Messages> = {
     reopening: '正在打开…',
     reopenFailed: '无法重新打开',
     myTurn: '待你处理',
+    botsTitle: '机器人',
     groupsTitle: '文件夹',
     foldAll: '全部折叠',
     unfoldAll: '全部展开',
@@ -664,6 +669,7 @@ export const MESSAGES: Record<Lang, Messages> = {
     reopening: '開いています…',
     reopenFailed: '開けませんでした',
     myTurn: 'あなたの番',
+    botsTitle: 'ボット',
     groupsTitle: 'フォルダー',
     foldAll: 'すべて折りたたむ',
     unfoldAll: 'すべて展開',

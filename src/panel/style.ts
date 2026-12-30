@@ -12,7 +12,7 @@ const COLORS = `
   --ok-bg:rgba(0,0,0,.05); --pv-bg:rgba(247,103,7,.08); --pv-fg:#495057;
   --view:#1098AD; --view-fg:#0C5F6E; --view-mix:20%;
   --cl-open-bg:#E7F5FF; --cl-open-fg:#1971C2;
-  --fd:#F2C46D; --fd-back:#D9A445; --fd-line:#8A6322;
+  --fd:#F2C46D; --fd-back:#D9A445; --fd-line:#8A6322; --fd-ink:#1C1200;
 }
 /* 어두운 테마: 예전 앱처럼 짙은 칩 */
 html.dark {
@@ -23,7 +23,7 @@ html.dark {
   --done:#2F9E44; --done-fg:#8CE99A; --work-fg:#91A7FF; --idle:#868E96; --stop:#E03131; --stop-fg:#FFA8A8;
   --ok-bg:rgba(255,255,255,.08); --pv-bg:rgba(255,169,77,.1); --pv-fg:#CED4DA;
   --cl-open-bg:rgba(116,192,252,.16); --cl-open-fg:#A5D8FF;
-  --fd:#D9A84F; --fd-back:#A87A2C; --fd-line:#5E4316;
+  --fd:#D9A84F; --fd-back:#A87A2C; --fd-line:#5E4316; --fd-ink:#1C1200;
 }
 `
 
@@ -164,6 +164,8 @@ html.dark #set .vsw { background:var(--sw-d); box-shadow:inset 0 0 0 1px rgba(25
 .sub .pt, .sub .rest, .sub .sep { flex:none; }
 .sub .sep { margin:0 3px; opacity:.7; }
 .sub .ws { min-width:1.5em; flex:0 1 auto; overflow:hidden; text-overflow:ellipsis; }
+/* 봇 표시 (src/chips.ts 의 botMark): 봇 폴더와 같은 색이라 칩의 배경이 물들어도 읽힌다. 좁아도 줄이지 않는다 */
+.bt { flex:none; align-self:center; padding:0 4px; border-radius:var(--r-in); background:var(--fd); color:var(--fd-ink); font-size:9.5px; font-weight:700; line-height:13px; } .sub .bt { margin-right:4px; } .mkb .bt { margin-right:-3px; }
 /* 화면 낭독기에만 읽히는 글자: 자리를 차지하지 않아 둘째 줄의 줄임에 끼어들지 않는다 */
 .sr { position:absolute; width:1px; height:1px; margin:-1px; padding:0; border:0; overflow:hidden; clip:rect(0 0 0 0); clip-path:inset(50%); white-space:nowrap; }
 .pv { display:flex; flex-direction:column; margin:4px 0 2px; padding:4px 6px; border-radius:var(--r-in); background:var(--pv-bg); color:var(--pv-fg);
@@ -256,6 +258,7 @@ html.dark #set .vsw { background:var(--sw-d); box-shadow:inset 0 0 0 1px rgba(25
 .gh:hover .fa { transform:translateY(-1px); }
 .gh[aria-expanded="true"] .fa { transform:translateY(-2px); }
 .gh[aria-expanded="true"] .fr { transform:scaleY(.72) skewX(-8deg); }
+.gh[aria-expanded="true"] .fr.bot { transform:skewX(-8deg); } /* 눕히면 글자가 납작해져 읽히지 않는다 → 기울이기만 한다 */
 /* 폴더 오른쪽: 이름과 상태 개수 */
 .gx { flex:1; min-width:0; display:flex; align-items:center; gap:0 6px; }
 .gn { flex:1; min-width:0; display:flex; font-size:12.5px; white-space:nowrap; }
