@@ -14,7 +14,7 @@ import { panelFile } from './panel-source'
 import { STYLE } from './panel/style'
 import { DEFAULT_ORDER, type Kind, type Row } from './sessions'
 import {
-  ASSETS, bottomDip, BOW_EDGE, decorRoom, DEFAULT_PICK, fallOn, finishedNow, fitFor, flights, kindsOf, lookOf, NO_THEME, OWN_THEME, parsePick, pickTheme, seasonOf, shownTheme,
+  ASSETS, bottomDip, BOW_EDGE, decorRoom, DEFAULT_PICK, fallOn, finishedNow, fitFor, flights, kindsOf, lookOf, NO_THEME, OWN_THEME, parsePick, pickTheme, seasonOf, seasonPlan, shownTheme,
   themeCss, themeIds, themeName, themeOf, THEMES, themeSectionHtml, themeVars, themeView, toggleFall, toggleSeason, type Palette, type Pick, type Theme
 } from './themes'
 
@@ -59,7 +59,7 @@ test('테마 이름은 네 언어 모두 있고, 테마 칸의 글자도 네 언
   assert.equal(themeName(NO_THEME, 'ko'), '기본')
   assert.equal(themeName(OWN_THEME, 'ko'), '내 그림')
   assert.equal(themeName('sakura', 'en'), 'Cherry blossom')
-  const keys = ['themeTitle', 'themeHint', 'themeNone', 'themeOwn', 'fallHint', 'seasonLabel', 'seasonHint', 'ownDrop', 'ownTypes', 'ownFitTitle', 'ownVeilTitle', 'ownLocal', 'ownError', 'ownMoving', 'ownSaving'] as const
+  const keys = ['themeTitle', 'themeHint', 'themeNone', 'themeOwn', 'fallHint', 'seasonLabel', 'ownDrop', 'ownTypes', 'ownFitTitle', 'ownVeilTitle', 'ownLocal', 'ownError', 'ownMoving', 'ownSaving'] as const
   for (const lang of LANGS) {
     const m = MESSAGES[lang]
     for (const k of keys) assert.ok(m[k].trim(), `${lang} ${k}`)
@@ -335,7 +335,7 @@ test('계절 판정: 12~2월 겨울, 3~5월 봄, 6~8월 여름, 9~11월 가을 (
 })
 
 test('계절 따라 바꾸기: 겨울은 고른 겨울 테마, 봄은 벚꽃, 여름·가을은 기본. 꺼져 있으면 고른 그대로', () => {
-  const on = pick({ id: 'sakura', season: true, winter: 'knit' })
+  const on = pick({ id: 'sakura', season: true, bySeason: { winter: 'knit' } })
   assert.equal(shownTheme(on, FEB), 'knit')
   assert.equal(shownTheme(on, MAR), 'sakura')
   assert.equal(shownTheme(on, MAY), 'sakura')
@@ -344,7 +344,7 @@ test('계절 따라 바꾸기: 겨울은 고른 겨울 테마, 봄은 벚꽃, �
   assert.equal(shownTheme(on, DEC), 'knit')
   // 겨울 테마를 고른 적이 없으면 첫눈
   assert.equal(shownTheme(pick({ id: 'sakura', season: true }), JAN), 'snow')
-  assert.equal(DEFAULT_PICK.winter, 'snow')
+  assert.deepEqual(DEFAULT_PICK.bySeason, {})
   for (const month of [JAN, APR, AUG, NOV]) assert.equal(shownTheme(pick({ id: 'hearth', season: false }), month), 'hearth')
   // 도트·내 그림·기본은 계절을 따르지 않는다 (스위치가 켜진 채 남아 있어도)
   for (const id of ['dot', OWN_THEME, NO_THEME]) for (const month of [JAN, APR, AUG]) assert.equal(shownTheme(pick({ id, season: true }), month), id)
@@ -353,27 +353,39 @@ test('계절 따라 바꾸기: 겨울은 고른 겨울 테마, 봄은 벚꽃, �
 })
 
 test('미리보기 버튼을 누르면 그 테마가 바로 보인다: 지금 계절과 맞지 않는 테마를 누르면 계절 따라 바꾸기가 꺼진다', () => {
-  const winter = pick({ id: 'snow', season: true, winter: 'snow' })
+  const winter = pick({ id: 'snow', season: true, bySeason: { winter: 'snow' } })
   // 겨울에 다른 겨울 테마: 계절은 켜진 채, 겨울 테마가 바뀐다
   const knit = pickTheme(winter, 'knit', JAN)
-  assert.deepEqual([knit.id, knit.season, knit.winter, shownTheme(knit, JAN)], ['knit', true, 'knit', 'knit'])
-  // 겨울에 벚꽃: 계절을 끈다. 고른 겨울 테마는 남는다
+  assert.deepEqual([knit.id, knit.season, knit.bySeason, shownTheme(knit, JAN)], ['knit', true, { winter: 'knit' }, 'knit'])
+  // 겨울에 벚꽃: 계절을 끈다. 고른 겨울 테마는 남고, 봄에 고른 테마로 벚꽃이 적힌다
   const sakura = pickTheme(winter, 'sakura', JAN)
-  assert.deepEqual([sakura.id, sakura.season, sakura.winter, shownTheme(sakura, JAN)], ['sakura', false, 'snow', 'sakura'])
+  assert.deepEqual([sakura.id, sakura.season, sakura.bySeason, shownTheme(sakura, JAN)], ['sakura', false, { winter: 'snow', spring: 'sakura' }, 'sakura'])
   // 봄에 벚꽃: 맞는 계절이라 켜진 채다
   assert.equal(pickTheme(winter, 'sakura', APR).season, true)
   // 봄에 겨울 테마, 여름에 어느 계절 테마든: 끈다
   assert.equal(pickTheme(pick({ id: 'sakura', season: true }), 'hearth', APR).season, false)
   assert.equal(pickTheme(pick({ id: 'sakura', season: true }), 'sakura', AUG).season, false)
   // 어느 달에 무엇을 눌러도 누른 것이 보인다
-  for (const id of themeIds()) for (const month of [JAN, APR, AUG, NOV]) for (const season of [true, false]) assert.equal(shownTheme(pickTheme(pick({ id: 'knit', season, winter: 'knit' }), id, month), month), id, `${id} ${month} ${season}`)
+  for (const id of themeIds()) for (const month of [JAN, APR, AUG, NOV]) for (const season of [true, false]) assert.equal(shownTheme(pickTheme(pick({ id: 'knit', season, bySeason: { winter: 'knit' } }), id, month), month), id, `${id} ${month} ${season}`)
   // 계절이 없는 테마를 눌러도 스위치와 겨울 테마는 그대로 남는다
   const dot = pickTheme(winter, 'dot', JAN)
-  assert.deepEqual([dot.id, dot.season, dot.winter], ['dot', true, 'snow'])
+  assert.deepEqual([dot.id, dot.season, dot.bySeason], ['dot', true, { winter: 'snow' }])
+})
+
+test('계절마다 고른 테마를 따로 기억한다: 어느 계절이든 그 계절에 고른 테마가 보이고, 고른 적이 없으면 그 계절의 첫 테마다', () => {
+  // 지금은 겨울에만 테마가 여럿이지만, 저장하는 모양은 네 계절이 같다 (봄·여름·가을 테마가 늘어도 값의 모양을 바꾸지 않는다)
+  let p = pick({ season: true })
+  for (const [id, month] of [['hearth', JAN], ['sakura', APR], ['knit', DEC]] as const) p = pickTheme(p, id, month)
+  assert.deepEqual(p, { ...DEFAULT_PICK, id: 'knit', season: true, bySeason: { winter: 'knit', spring: 'sakura' } })
+  assert.deepEqual([JAN, APR, AUG, NOV].map((month) => shownTheme(p, month)), ['knit', 'sakura', NO_THEME, NO_THEME])
+  // 겨울 말고 다른 계절의 자리도 같은 규칙으로 읽는다 (테마가 여럿인 봄을 흉내 낸다: 봄 자리에 다른 테마를 적어 둔 값)
+  assert.equal(shownTheme(pick({ id: 'snow', season: true, bySeason: { spring: 'knit' } }), APR), 'knit')
+  assert.equal(shownTheme(pick({ id: 'snow', season: true, bySeason: {} }), APR), 'sakura')
+  assert.equal(shownTheme(pick({ id: 'sakura', season: true, bySeason: { spring: 'sakura' } }), JAN), 'snow')
 })
 
 test('계절 스위치를 켜면 고른 테마가 계절과 다를 때 그 계절의 테마가 보인다', () => {
-  const off = pick({ id: 'sakura', winter: 'hearth' })
+  const off = pick({ id: 'sakura', bySeason: { winter: 'hearth' } })
   assert.equal(shownTheme(off, DEC), 'sakura')
   const on = toggleSeason(off)
   assert.deepEqual([on.id, on.season, shownTheme(on, DEC)], ['sakura', true, 'hearth'])
@@ -383,9 +395,13 @@ test('계절 스위치를 켜면 고른 테마가 계절과 다를 때 그 계�
 test('저장 값 검사: 필드마다 따로 보고 틀린 것만 기본값', () => {
   assert.deepEqual(parsePick(null), DEFAULT_PICK)
   assert.deepEqual(parsePick('sakura'), DEFAULT_PICK)
-  assert.deepEqual(parsePick({ id: 'knit', season: true, winter: 'hearth', fall: { knit: false, snow: true, nope: false }, fit: 'tile', veil: 'low' }),
-    { id: 'knit', season: true, winter: 'hearth', fall: { knit: false }, fit: 'tile', veil: 'low' })
-  assert.deepEqual(parsePick({ id: 'mecha', season: 'yes', winter: 'sakura', fall: 3, fit: 'stretch', veil: 9 }), DEFAULT_PICK)
+  assert.deepEqual(parsePick({ id: 'knit', season: true, bySeason: { winter: 'hearth', spring: 'sakura' }, fall: { knit: false, snow: true, nope: false }, fit: 'tile', veil: 'low' }),
+    { id: 'knit', season: true, bySeason: { winter: 'hearth', spring: 'sakura' }, fall: { knit: false }, fit: 'tile', veil: 'low' })
+  assert.deepEqual(parsePick({ id: 'mecha', season: 'yes', bySeason: 'winter', fall: 3, fit: 'stretch', veil: 9 }), DEFAULT_PICK)
+  // 계절마다 고른 테마: 그 계절의 테마만 받는다 (다른 계절의 테마, 계절이 없는 테마, 모르는 계절·테마는 버린다)
+  assert.deepEqual(parsePick({ bySeason: { winter: 'sakura', spring: 'knit', summer: 'dot', autumn: 'mecha', monsoon: 'snow' } }).bySeason, {})
+  assert.deepEqual(parsePick({ bySeason: { winter: 'knit', spring: 7 } }).bySeason, { winter: 'knit' })
+  assert.deepEqual(parsePick({ bySeason: ['knit'] }).bySeason, {})
   assert.equal(parsePick({ id: OWN_THEME }).id, OWN_THEME)
   // 그림을 새로 넣을 때의 놓는 방법
   assert.equal(fitFor(256, 256), 'tile')
@@ -543,7 +559,7 @@ test('테마 칸의 스위치: 날리기는 보이는 테마의 조각 이름으
   assert.ok(sakura.includes('완료되면 꽃잎 날리기'))
   assert.equal(sw(sakura, 'data-fall="sakura"'), 'true')
   assert.equal(sw(sakura, 'data-season=""'), 'false')
-  const quiet = themeSectionHtml(toggleFall(pick({ id: 'hearth', season: true, winter: 'hearth' }), 'hearth'), JAN, null, 'ko')
+  const quiet = themeSectionHtml(toggleFall(pick({ id: 'hearth', season: true, bySeason: { winter: 'hearth' } }), 'hearth'), JAN, null, 'ko')
   assert.ok(quiet.includes('완료되면 불빛 날리기'))
   assert.equal(sw(quiet, 'data-fall="hearth"'), 'false')
   assert.equal(sw(quiet, 'data-season=""'), 'true')
@@ -555,8 +571,47 @@ test('테마 칸의 스위치: 날리기는 보이는 테마의 조각 이름으
   for (const id of [NO_THEME, OWN_THEME]) assert.ok(!themeSectionHtml(pick({ id }), JAN, OWN, 'ko').includes('role="switch"'), id)
 })
 
+test('계절 따라 바꾸기의 설명은 테마 목록에서 만든다: 테마가 하나인 계절은 그 이름, 여럿이면 고른 테마, 없는 계절은 기본', () => {
+  // 지금 목록(겨울 셋, 봄 하나)에서는 0.28 에 적어 두었던 문장 그대로다
+  const now = {
+    en: 'Shows your winter theme in winter and Cherry blossom in spring. Summer and autumn show Default until their themes arrive.',
+    ko: '겨울에는 고른 겨울 테마, 봄에는 벚꽃으로 바뀌어요. 여름·가을은 테마가 나올 때까지 기본으로 보여요.',
+    zh: '冬天显示你选的冬季主题，春天显示樱花。夏天和秋天在主题推出之前显示默认。',
+    ja: '冬は選んだ冬のテーマ、春は桜に変わります。夏と秋はテーマが追加されるまで標準で表示します。'
+  }
+  assert.deepEqual(seasonPlan('ko'), { shown: [['winter', null], ['spring', '벚꽃']], plain: ['summer', 'autumn'] })
+  for (const lang of LANGS) {
+    assert.equal(MESSAGES[lang].seasonHint(seasonPlan(lang)), now[lang], lang)
+    assert.ok(themeSectionHtml(pick({ id: 'snow' }), JAN, null, lang).includes(`<small id="seasonH">${now[lang]}</small>`), lang)
+  }
+  // 여름 테마를 하나, 봄 테마를 하나 더 넣은 목록: 글자를 고치지 않아도 문장이 따라온다
+  const more: Theme[] = [
+    ...THEMES,
+    { ...theme('sakura'), id: 'tulip', name: { en: 'Tulip', ko: '튤립', zh: '郁金香', ja: 'チューリップ' } },
+    { ...theme('dot'), id: 'sea', season: 'summer', name: { en: 'Sea', ko: '바다', zh: '大海', ja: '海' } }
+  ]
+  assert.deepEqual(seasonPlan('ko', more), { shown: [['winter', null], ['spring', null], ['summer', '바다']], plain: ['autumn'] })
+  const said = (lang: Lang, themes: readonly Theme[]) => MESSAGES[lang].seasonHint(seasonPlan(lang, themes))
+  assert.equal(said('ko', more), '겨울에는 고른 겨울 테마, 봄에는 고른 봄 테마, 여름에는 바다로 바뀌어요. 가을은 테마가 나올 때까지 기본으로 보여요.')
+  assert.equal(said('en', more), 'Shows your winter theme in winter, your spring theme in spring and Sea in summer. Autumn shows Default until its theme arrives.')
+  assert.equal(said('zh', more), '冬天显示你选的冬季主题，春天显示你选的春季主题，夏天显示大海。秋天在主题推出之前显示默认。')
+  assert.equal(said('ja', more), '冬は選んだ冬のテーマ、春は選んだ春のテーマ、夏は海に変わります。秋はテーマが追加されるまで標準で表示します。')
+  // 네 계절 모두 테마가 있으면 '기본으로 보인다'는 문장이 없다
+  const all: Theme[] = [...more, { ...theme('dot'), id: 'maple', season: 'autumn', name: { en: 'Maple', ko: '단풍', zh: '红叶', ja: '紅葉' } }]
+  assert.equal(said('ko', all), '겨울에는 고른 겨울 테마, 봄에는 고른 봄 테마, 여름에는 바다, 가을에는 단풍으로 바뀌어요.')
+  assert.equal(said('en', all), 'Shows your winter theme in winter, your spring theme in spring, Sea in summer and Maple in autumn.')
+  assert.equal(said('zh', all), '冬天显示你选的冬季主题，春天显示你选的春季主题，夏天显示大海，秋天显示红叶。')
+  assert.equal(said('ja', all), '冬は選んだ冬のテーマ、春は選んだ春のテーマ、夏は海、秋は紅葉に変わります。')
+  // 테마가 없는 계절이 셋일 때의 나열
+  const few = THEMES.filter((th) => th.season !== 'spring')
+  assert.equal(said('en', few), 'Shows your winter theme in winter. Spring, summer and autumn show Default until their themes arrive.')
+  assert.equal(said('ko', few), '겨울에는 고른 겨울 테마로 바뀌어요. 봄·여름·가을은 테마가 나올 때까지 기본으로 보여요.')
+  assert.equal(said('zh', few), '冬天显示你选的冬季主题。春天、夏天和秋天在主题推出之前显示默认。')
+  assert.equal(said('ja', few), '冬は選んだ冬のテーマに変わります。春と夏と秋はテーマが追加されるまで標準で表示します。')
+})
+
 test('계절 때문에 고른 것과 보이는 것이 다르면 한 줄로 알린다. 날리기 스위치는 보이는 테마의 것이다', () => {
-  const chosen = pick({ id: 'sakura', season: true, winter: 'snow' })
+  const chosen = pick({ id: 'sakura', season: true, bySeason: { winter: 'snow' } })
   const winter = themeSectionHtml(chosen, JAN, null, 'ko')
   assert.ok(winter.includes('<p class="th-now">지금은 겨울이라 첫눈 테마를 보여 줘요.</p>'))
   assert.deepEqual(pressed(winter), ['sakura']) // 눌림은 고른 테마

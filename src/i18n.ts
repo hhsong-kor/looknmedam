@@ -1,6 +1,10 @@
 // 화면 글자 (영어·한국어·중국어 간체·일본어). Orca 의 UI 언어(orca.locale)를 따른다.
 // 모르는 언어는 영어로 보여 준다.
 export type Lang = 'en' | 'ko' | 'zh' | 'ja'
+export type Season = 'spring' | 'summer' | 'autumn' | 'winter'
+/** '계절 따라 바꾸기'가 계절마다 무엇을 보이는가 (src/themes.ts 의 seasonPlan 이 테마 목록에서 만든다).
+ *  shown: 테마가 있는 계절과 그 계절에 보일 테마의 이름 (테마가 여럿이라 고른 것이 보이는 계절은 null), plain: 아직 테마가 없어 기본으로 보이는 계절 */
+export type SeasonPlan = { shown: readonly (readonly [Season, string | null])[]; plain: readonly Season[] }
 export type Kind = 'waiting' | 'stopped' | 'done' | 'working' | 'idle'
 export type Filter = 'all' | Kind
 
@@ -190,8 +194,9 @@ type Messages = {
   fallLabel: (piece: string) => string
   fallHint: string
   seasonLabel: string
-  seasonHint: string
-  season: Record<'spring' | 'summer' | 'autumn' | 'winter', string>
+  /** '계절 따라 바꾸기'의 설명. 스위치는 계절 테마를 골랐을 때만 나오므로 plan.shown 은 비어 있지 않다 */
+  seasonHint: (plan: SeasonPlan) => string
+  season: Record<Season, string>
   /** 계절 따라 바꾸기 때문에 고른 테마와 보이는 테마가 다를 때의 한 줄 */
   seasonNow: (season: string, theme: string) => string
   /** 내 그림 칸: 그림이 없을 때의 이름과 받는 종류, 넣은 그림의 크기 */
@@ -214,6 +219,23 @@ type Messages = {
 }
 
 const join = (parts: (string | false)[]) => parts.filter(Boolean).join(' · ')
+
+/** 계절 이름. 계절 안내(seasonHint)와 '지금은 ○○이라'(seasonNow)가 같이 쓴다 */
+const SEASON: Record<Lang, Record<Season, string>> = {
+  en: { spring: 'spring', summer: 'summer', autumn: 'autumn', winter: 'winter' },
+  ko: { spring: '봄', summer: '여름', autumn: '가을', winter: '겨울' },
+  zh: { spring: '春天', summer: '夏天', autumn: '秋天', winter: '冬天' },
+  ja: { spring: '春', summer: '夏', autumn: '秋', winter: '冬' }
+}
+/** 'a' / 'a and b' / 'a, b and c' 처럼 잇는다. comma·and: 그 언어의 쉼표와 '그리고' */
+const listed = (items: string[], comma: string, and: string): string =>
+  items.length > 1 ? `${items.slice(0, -1).join(comma)}${and}${items[items.length - 1]}` : items[0]
+/** 한국어 조사 '(으)로': 앞말의 끝 글자에 받침이 있으면(ㄹ 받침은 빼고) '으로', 받침이 없거나 한글이 아니면 '로' */
+const ro = (word: string): string => {
+  const code = word.charCodeAt(word.length - 1) - 0xac00
+  const last = code >= 0 && code <= 11171 ? code % 28 : 0
+  return last === 0 || last === 8 ? '로' : '으로'
+}
 
 export const MESSAGES: Record<Lang, Messages> = {
   en: {
@@ -350,8 +372,13 @@ export const MESSAGES: Record<Lang, Messages> = {
     fallLabel: (piece) => `Scatter ${piece} when a session is done`,
     fallHint: 'Only once, at the moment a session finishes. Paused while Reduce motion is on in your system settings.',
     seasonLabel: 'Follow the seasons',
-    seasonHint: 'Shows your winter theme in winter and Cherry blossom in spring. Summer and autumn show Default until their themes arrive.',
-    season: { spring: 'spring', summer: 'summer', autumn: 'autumn', winter: 'winter' },
+    seasonHint: ({ shown, plain }) => {
+      const first = `Shows ${listed(shown.map(([season, theme]) => `${theme ?? `your ${SEASON.en[season]} theme`} in ${SEASON.en[season]}`), ', ', ' and ')}.`
+      if (!plain.length) return first
+      const seasons = listed(plain.map((season) => SEASON.en[season]), ', ', ' and ')
+      return `${first} ${seasons[0].toUpperCase()}${seasons.slice(1)} ${plain.length > 1 ? 'show Default until their themes arrive' : 'shows Default until its theme arrives'}.`
+    },
+    season: SEASON.en,
     seasonNow: (season, theme) => `It is ${season} now, so the ${theme} theme is shown.`,
     ownDrop: 'Drop a picture here',
     ownTypes: 'PNG, JPG, WebP',
@@ -514,8 +541,12 @@ export const MESSAGES: Record<Lang, Messages> = {
     fallLabel: (piece) => `완료되면 ${piece} 날리기`,
     fallHint: '세션이 끝날 때 한 번만 날려요. 시스템에서 동작 줄이기를 켜면 쉬어요.',
     seasonLabel: '계절 따라 바꾸기',
-    seasonHint: '겨울에는 고른 겨울 테마, 봄에는 벚꽃으로 바뀌어요. 여름·가을은 테마가 나올 때까지 기본으로 보여요.',
-    season: { spring: '봄', summer: '여름', autumn: '가을', winter: '겨울' },
+    // 계절 이름은 넷 다 받침으로 끝나 뒤 문장의 조사는 늘 '은'이다
+    seasonHint: ({ shown, plain }) => {
+      const themes = shown.map(([season, theme]) => `${SEASON.ko[season]}에는 ${theme ?? `고른 ${SEASON.ko[season]} 테마`}`).join(', ')
+      return `${themes}${ro(themes)} 바뀌어요.` + (plain.length ? ` ${plain.map((season) => SEASON.ko[season]).join('·')}은 테마가 나올 때까지 기본으로 보여요.` : '')
+    },
+    season: SEASON.ko,
     seasonNow: (season, theme) => `지금은 ${season}이라 ${theme} 테마를 보여 줘요.`,
     ownDrop: '그림을 여기에 놓으세요',
     ownTypes: 'PNG, JPG, WebP',
@@ -677,8 +708,11 @@ export const MESSAGES: Record<Lang, Messages> = {
     fallLabel: (piece) => `完成时飘落${piece}`,
     fallHint: '只在会话结束的那一刻飘落一次。在系统中开启“减弱动态效果”时会暂停。',
     seasonLabel: '跟随季节',
-    seasonHint: '冬天显示你选的冬季主题，春天显示樱花。夏天和秋天在主题推出之前显示默认。',
-    season: { spring: '春天', summer: '夏天', autumn: '秋天', winter: '冬天' },
+    // '你选的冬季主题': 계절 이름의 첫 글자(冬)에 季 를 붙인다
+    seasonHint: ({ shown, plain }) =>
+      `${shown.map(([season, theme]) => `${SEASON.zh[season]}显示${theme ?? `你选的${SEASON.zh[season][0]}季主题`}`).join('，')}。` +
+      (plain.length ? `${listed(plain.map((season) => SEASON.zh[season]), '、', '和')}在主题推出之前显示默认。` : ''),
+    season: SEASON.zh,
     seasonNow: (season, theme) => `现在是${season}，所以显示${theme}主题。`,
     ownDrop: '把图片拖到这里',
     ownTypes: 'PNG、JPG、WebP',
@@ -840,8 +874,10 @@ export const MESSAGES: Record<Lang, Messages> = {
     fallLabel: (piece) => `完了したら${piece}を舞わせる`,
     fallHint: 'セッションが終わったときに一度だけ舞います。システムで「視差効果を減らす」をオンにすると止まります。',
     seasonLabel: '季節に合わせて変える',
-    seasonHint: '冬は選んだ冬のテーマ、春は桜に変わります。夏と秋はテーマが追加されるまで標準で表示します。',
-    season: { spring: '春', summer: '夏', autumn: '秋', winter: '冬' },
+    seasonHint: ({ shown, plain }) =>
+      `${shown.map(([season, theme]) => `${SEASON.ja[season]}は${theme ?? `選んだ${SEASON.ja[season]}のテーマ`}`).join('、')}に変わります。` +
+      (plain.length ? `${plain.map((season) => SEASON.ja[season]).join('と')}はテーマが追加されるまで標準で表示します。` : ''),
+    season: SEASON.ja,
     seasonNow: (season, theme) => `今は${season}なので、${theme}のテーマを表示しています。`,
     ownDrop: '画像をここにドロップ',
     ownTypes: 'PNG・JPG・WebP',

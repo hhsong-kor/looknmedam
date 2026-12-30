@@ -7,7 +7,7 @@ import { choiceHtml, esc } from './chips'
 import { mixHex, rgbOf } from './color'
 import { MODE_ROOT, perMode, PLAIN_DAMS, switchHtml, type Dams, type Mode, type Note, type ViewLook } from './custom'
 import { fileSizeText } from './gif'
-import { t, type Lang } from './i18n'
+import { t, type Lang, type Season, type SeasonPlan } from './i18n'
 import { categoryOf, type Kind, type Row } from './sessions'
 
 /** 테마 그림이 있는 곳. 패널 문서(panel/index.html)에서 본 상대 경로다: 패널은 플러그인 안의 파일만 읽을 수 있다 */
@@ -26,7 +26,7 @@ const colors = (line: string): Palette => Object.fromEntries(line.split(' ').map
 type Names = Record<Lang, string>
 const names = (en: string, ko: string, zh: string, ja: string): Names => ({ en, ko, zh, ja })
 
-export type Season = 'spring' | 'summer' | 'autumn' | 'winter'
+export type { Season }
 export type Theme = {
   id: string
   name: Names
@@ -109,20 +109,25 @@ const url = (file: string): string => `url("${ASSETS}${file}")`
 // ── 고른 테마와 계절 ──────────────────────────────────────────────
 
 export const THEME_KEY = 'theme'
-/** 저장하는 값. id: 고른 테마, season: 계절 따라 바꾸기, winter: 겨울에 보일 테마(마지막에 고른 겨울 테마),
- *  fall: 테마마다 '완료되면 날리기'를 껐는지(끈 것만 false 로 남는다), fit·veil: 내 그림을 놓는 방법과 진하기 */
-export type Pick = { id: string; season: boolean; winter: string; fall: Record<string, boolean>; fit: Fit; veil: Veil }
-const seasonal = (season: Season): Theme[] => THEMES.filter((th) => th.season === season)
-export const DEFAULT_PICK: Pick = { id: NO_THEME, season: false, winter: seasonal('winter')[0].id, fall: {}, fit: 'top', veil: 'mid' }
+/** 저장하는 값. id: 고른 테마, season: 계절 따라 바꾸기, bySeason: 계절마다 그 계절에 보일 테마(마지막에 고른 그 계절의 테마. 고른 적이 없는 계절은 없다),
+ *  fall: 테마마다 '완료되면 날리기'를 껐는지(끈 것만 false 로 남는다), fit·veil: 내 그림을 놓는 방법과 진하기.
+ *  bySeason 은 네 계절이 같은 모양이라, 봄·여름·가을에 테마가 늘어도 값의 모양은 그대로다 */
+export type Pick = { id: string; season: boolean; bySeason: Partial<Record<Season, string>>; fall: Record<string, boolean>; fit: Fit; veil: Veil }
+/** 계절의 순서. 한 해의 첫 달(1월)이 든 겨울부터다 (seasonOf 와 계절 안내의 순서) */
+const SEASONS = ['winter', 'spring', 'summer', 'autumn'] as const
+const seasonal = (season: Season, themes: readonly Theme[] = THEMES): Theme[] => themes.filter((th) => th.season === season)
+export const DEFAULT_PICK: Pick = { id: NO_THEME, season: false, bySeason: {}, fall: {}, fit: 'top', veil: 'mid' }
 
 /** 저장소 값 검사. 필드마다 따로 보고 틀린 것만 기본값 */
 export function parsePick(v: unknown): Pick {
   const o = v && typeof v === 'object' && !Array.isArray(v) ? (v as Record<string, unknown>) : {}
   const fall = o.fall && typeof o.fall === 'object' ? (o.fall as Record<string, unknown>) : {}
+  const bySeason = o.bySeason && typeof o.bySeason === 'object' ? (o.bySeason as Record<string, unknown>) : {}
   return {
     id: themeIds().find((id) => id === o.id) ?? DEFAULT_PICK.id,
     season: o.season === true,
-    winter: seasonal('winter').find((th) => th.id === o.winter)?.id ?? DEFAULT_PICK.winter,
+    // 그 계절의 테마만 받는다
+    bySeason: Object.fromEntries(SEASONS.flatMap((season) => seasonal(season).filter((th) => th.id === bySeason[season]).map((th) => [season, th.id]))),
     fall: Object.fromEntries(THEMES.filter((th) => fall[th.id] === false).map((th) => [th.id, false])),
     fit: FITS.find((f) => f === o.fit) ?? DEFAULT_PICK.fit,
     veil: VEILS.find((x) => x === o.veil) ?? DEFAULT_PICK.veil
@@ -130,23 +135,34 @@ export function parsePick(v: unknown): Pick {
 }
 
 /** 그 달(0 = 1월, Date 의 getMonth)의 계절: 12~2월 겨울, 3~5월 봄, 6~8월 여름, 9~11월 가을 */
-export const seasonOf = (month: number): Season => (['winter', 'spring', 'summer', 'autumn'] as const)[Math.floor(((month + 1) % 12) / 3)]
+export const seasonOf = (month: number): Season => SEASONS[Math.floor(((month + 1) % 12) / 3)]
 
 /** 지금 화면에 보일 테마. '계절 따라 바꾸기'가 켜져 있고 고른 것이 계절 테마면 그 달의 계절 테마다:
- *  겨울은 고른 겨울 테마, 그 밖의 계절은 그 계절의 테마, 아직 테마가 없는 계절(여름·가을)은 기본. 도트와 내 그림은 계절을 따르지 않는다.
+ *  그 계절에 고른 테마, 고른 적이 없으면 그 계절의 첫 테마, 아직 테마가 없는 계절(여름·가을)은 기본. 도트와 내 그림은 계절을 따르지 않는다.
  *  내 그림을 골랐는데 그림이 없으면 기본이다 */
 export function shownTheme(pick: Pick, month: number, hasOwn = true): string {
   if (pick.id === OWN_THEME) return hasOwn ? OWN_THEME : NO_THEME
   if (!pick.season || !themeOf(pick.id)?.season) return pick.id
   const season = seasonOf(month)
-  return (season === 'winter' ? pick.winter : seasonal(season)[0]?.id) ?? NO_THEME
+  return pick.bySeason[season] ?? seasonal(season)[0]?.id ?? NO_THEME
 }
 
 /** 미리보기 버튼을 눌렀다. 누른 테마가 바로 보여야 한다: 지금 계절과 맞지 않는 테마를 고르면 '계절 따라 바꾸기'를 끈다.
- *  겨울 테마를 고르면 겨울에 보일 테마도 그것으로 바뀐다 */
+ *  계절 테마를 고르면 그 계절에 보일 테마도 그것으로 바뀐다 */
 export function pickTheme(pick: Pick, id: string, month: number): Pick {
-  const next = { ...pick, id, winter: themeOf(id)?.season === 'winter' ? id : pick.winter }
+  const season = themeOf(id)?.season
+  const next = { ...pick, id, bySeason: season ? { ...pick.bySeason, [season]: id } : pick.bySeason }
   return shownTheme(next, month) === id ? next : { ...next, season: false }
+}
+
+/** '계절 따라 바꾸기'의 설명(i18n 의 seasonHint)에 쓸 것. 테마 목록에서 만들어, 테마를 더해도 설명의 글자를 고치지 않는다:
+ *  테마가 하나인 계절은 그 테마의 이름, 여럿인 계절은 고른 것이 보이므로 null, 테마가 없는 계절은 plain */
+export function seasonPlan(lang: Lang, themes: readonly Theme[] = THEMES): SeasonPlan {
+  const filled = SEASONS.filter((season) => seasonal(season, themes).length)
+  return {
+    shown: filled.map((season) => [season, seasonal(season, themes).length > 1 ? null : seasonal(season, themes)[0].name[lang]] as const),
+    plain: SEASONS.filter((season) => !filled.includes(season))
+  }
 }
 
 export const toggleSeason = (pick: Pick): Pick => ({ ...pick, season: !pick.season })
@@ -344,7 +360,7 @@ export function themeSectionHtml(pick: Pick, month: number, own: Backdrop | null
     `<section aria-labelledby="themeT"><h4 id="themeT">${esc(m.themeTitle)}</h4><p>${esc(m.themeHint)}</p><div class="th-row">${buttons}</div>` +
     (inSeason && shown !== pick.id ? `<p class="th-now">${esc(m.seasonNow(m.season[seasonOf(month)], themeName(shown, lang)))}</p>` : '') +
     (piece ? switchHtml(`data-fall="${shown}"`, 'fall', fallOn(pick, shown), m.fallLabel(piece), m.fallHint) : '') +
-    (inSeason ? switchHtml('data-season=""', 'season', pick.season, m.seasonLabel, m.seasonHint) : '') +
+    (inSeason ? switchHtml('data-season=""', 'season', pick.season, m.seasonLabel, m.seasonHint(seasonPlan(lang))) : '') +
     (pick.id === OWN_THEME ? ownBoxHtml(pick, own, lang, note) : '') +
     `</section>`
   )
