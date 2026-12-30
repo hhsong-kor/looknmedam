@@ -1,5 +1,5 @@
 // 목록 묶기: '내 차례'(승인·멈춤)를 늘 펼쳐 두고, 나머지 세션은 프로젝트별 폴더로 접어 둔다 (프로젝트가 없으면 워크스페이스별).
-// 순수 함수 (DOM 을 쓰지 않아 Node 테스트가 된다). 화면에 넣는 일과 저장은 panel.ts 가 한다.
+// 순수 함수 (DOM 을 쓰지 않아 Node 테스트가 된다). 화면에 넣는 일은 panel/list.ts, 저장은 panel/look.ts 가 한다.
 import { DAM, type Art } from './characters'
 import { chipHtml, esc, ICON_CHECKS, listItems, markHtml } from './chips'
 import { t, type Lang } from './i18n'
@@ -382,7 +382,7 @@ const titleHtml = (title: string, n: number | null, buttons = ''): string =>
   `<div class="sec"><span role="heading" aria-level="2">${esc(title)}${n === null ? '' : ` <b>${n}</b>`}</span>${buttons}</div>`
 
 /** ✓✓ 완료 모두 확인: 보이는 것만이 아니라 완료 전체를 확인함으로 옮긴다 (멈춤은 그대로). 완료가 없으면 ''.
- *  글자는 두 길이를 함께 두고, 줄에 들어가는 쪽을 패널이 재어 고른다 (panel.ts 의 fitTitles) */
+ *  글자는 두 길이를 함께 두고, 줄에 들어가는 쪽을 패널이 재어 고른다 (panel/list.ts 의 fitTitles) */
 function checkAllHtml(done: number, lang: Lang): string {
   if (!done) return ''
   const m = t(lang)

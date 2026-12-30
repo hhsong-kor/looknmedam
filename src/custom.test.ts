@@ -6,6 +6,8 @@ import { DAM } from './characters'
 import { chipHtml, esc } from './chips'
 import { DAM_FOLDER, folderPicture, latestRead } from './groups'
 import { containSize, FOLDER_SLOT, folderArtOf, keepsWhole, PICTURE_SLOTS, readSlots, SLOTS, artOf, coverCrop, DEFAULT_VIEW, orderSectionHtml, parseView, settingsHtml, viewCss, VIEW_BASE, VIEW_COLORS, VIEW_KEY, viewSectionHtml, isCharacterKey, isImageDataUrl, keepsGif, keyOf, MAX_IMAGE_CHARS, MAX_SAVE_CHARS, parseCustom, parseSize, SIZE_KEY, SIZE_PX, SIZES, sizeSectionHtml, sizeVars, compactList, charSectionHtml, PICTURE_PX, parsePrefs, PREF_KEYS, prefsSectionHtml, slotJobs, stepKeep, TOGGLE_KEYS } from './custom'
+import { panelSource } from './panel-source'
+import { STYLE as PANEL_STYLE } from './panel/style'
 import { t } from './i18n'
 import { DEFAULT_ORDER, isDefaultOrder, moveKind, parseOrder, sortRows, type Row } from './sessions'
 import { tabsHtml } from './chips'
@@ -98,7 +100,7 @@ test('캐릭터 크기: 저장 값 검사(모르는 값은 보통), 크기별 CS
 
 test('캐릭터 크기: 촘촘한 목록(compact)은 작게에서만 켜진다 (보통 이상은 지금 모양 그대로)', () => {
   assert.deepEqual(SIZES.filter(compactList), ['small'])
-  const css = readFileSync(new URL('./panel.ts', import.meta.url), 'utf8')
+  const css = panelSource()
   assert.match(css, /classList\.toggle\('compact', compactList\(size\)\)/)
 })
 
@@ -180,7 +182,7 @@ test('크기 미리보기: 내 그림을 넣었으면 그 그림과 상태 표�
 })
 
 test('크기 미리보기·버튼 줄의 CSS: 목록과 같은 --art 로 커지고, 미리보기는 누름에 반응하지 않고, 버튼은 좁으면 다음 줄로 넘어간다 (#13)', () => {
-  const css = readFileSync(new URL('./panel.ts', import.meta.url), 'utf8')
+  const css = panelSource()
   // 목록의 칩과 미리보기 칩의 캐릭터 크기는 같은 변수 하나
   assert.match(css, /\n\.art \{[^}]*width:var\(--art, 28px\); height:var\(--art, 28px\);/)
   // 작은 캐릭터도 두 줄 글자의 가운데에 온다 (보통 이상은 지금처럼 위에서 2px)
@@ -239,8 +241,8 @@ test('보고 있는 워크스페이스 색: 밝은·어두운 테마 규칙 (청
   }
 })
 
-// 패널 CSS(panel.ts STYLE)의 실제 값으로 WCAG 대비를 따로 계산한다. CSS color-mix(in srgb) 처럼 0~255 값을 그대로 섞는다
-const PANEL = readFileSync(new URL('./panel.ts', import.meta.url), 'utf8')
+// 패널 CSS(panel/style.ts STYLE)의 실제 값으로 WCAG 대비를 따로 계산한다. CSS color-mix(in srgb) 처럼 0~255 값을 그대로 섞는다
+const PANEL = panelSource()
 const themeVars = (head: string): Record<string, string> => {
   const block = PANEL.slice(PANEL.indexOf(head)).split('}')[0]
   return Object.fromEntries([...block.matchAll(/(--[a-z-]+):(#[0-9A-Fa-f]{6})/g)].map((x) => [x[1], x[2].toUpperCase()]))
@@ -475,7 +477,7 @@ test('설정 화면: ← 가 제목 앞에 오고, 내 캐릭터 → 크기 → 
 test('설정 화면의 스위치: 켜고 끄는 값은 셋이고, 패널은 그 셋을 모두 저장한다 (Orca 에서 본 완료 확인 포함)', () => {
   assert.deepEqual([...TOGGLE_KEYS], ['seenByViewing', 'notifyWaiting', 'notifyDone'])
   assert.ok(TOGGLE_KEYS.every((k) => (PREF_KEYS as readonly string[]).includes(k)))
-  const src = readFileSync(new URL('./panel.ts', import.meta.url), 'utf8')
+  const src = panelSource()
   assert.match(src, /const key = TOGGLE_KEYS\.find\(\(k\) => k === toggle\.dataset\.toggle\)/)
   assert.match(src, /if \(!prefs \|\| !key\) return true\n\s+void savePref\(key, !prefs\[key\]\)/)
 })
@@ -492,7 +494,7 @@ test('keepsGif: 한도 안의 GIF data URL 만 줄이지 않고 그대로 둔다
 })
 
 test('작업 중 글자는 숨 쉬듯 움직이고, 움직임 줄이기에서는 멈춘다 (#8)', () => {
-  const css = readFileSync(new URL('./panel.ts', import.meta.url), 'utf8')
+  const css = panelSource()
   assert.match(css, /\.st-working \.st \{[^}]*animation:breathe/)
   assert.match(css, /@keyframes breathe/)
   assert.match(css, /prefers-reduced-motion: reduce\) \{ [^}]*\.st-working \.st \{ animation:none/)
@@ -500,7 +502,7 @@ test('작업 중 글자는 숨 쉬듯 움직이고, 움직임 줄이기에서는
 
 /** 패널 STYLE 의 규칙들: [쉼표로 나눈 선택자들, 선언들]. 주석은 빼고 읽는다 (@media 안의 규칙도 낱개로 나온다) */
 const styleRules = (): [string[], string][] => {
-  const css: string = PANEL.slice(PANEL.indexOf('const STYLE = `')).split('`')[1].replace(/\/\*[\s\S]*?\*\//g, '')
+  const css: string = PANEL_STYLE.replace(/\/\*[\s\S]*?\*\//g, '')
   return [...css.matchAll(/([^{}]+)\{([^{}]*)\}/g)].map((x): [string[], string] => [x[1].split(',').map((s) => s.trim()), x[2]])
 }
 /** 그 선택자 하나만 쓴 규칙의 선언들 (속성 → 값). 없으면 빈 객체 */

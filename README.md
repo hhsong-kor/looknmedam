@@ -166,8 +166,13 @@ orca plugin dev watch . --json   # load into Orca and reload on save
 - `src/groups.ts`: Your turn and the project folders, what is folded, their HTML (pure functions)
 - `src/closed.ts`: the recently closed list: keep for a day, at most 10, read what was saved (pure functions)
 - `src/pins.ts`: bookmarks: order, limit, read what was saved, match them to the listed sessions (pure functions)
-- `src/worker.ts`: state collection, status bar, notifications, shortcut and commands, panel requests
-- `panel/index.html` → `src/panel.ts`: the sidebar panel; chip HTML lives in `src/chips.ts`
+- `src/worker.ts`: builds the worker parts, connects them, registers shortcut and commands. The parts are in `src/worker/`:
+  - `core.ts` (what every part shares), `store.ts` (stored marks), `prefs.ts` (settings and folds)
+  - `sync.ts` (reads every workspace), `events.ts` (what Orca reports), `rows.ts` (state changes of one session), `screens.ts` (reads terminal screens), `tabs.ts` (tab names, front tab), `titles.ts`, `seen.ts`, `closing.ts`
+  - `list.ts` (panel list, status bar, notifications), `requests.ts` (panel requests), `open.ts`, `pins.ts`
+- `panel/index.html` → `src/panel.ts`: the sidebar panel: reads the list, draws it, handles clicks. The parts are in `src/panel/`:
+  - `style.ts` (colour variables and layout CSS), `list.ts` (puts the list on screen), `look.ts` (order, size, colour, list style, folds), `settings.ts` (the ⚙ screen), `slots.ts` and `pictures.ts` (your pictures), `marks.ts` (bookmarks)
+  - chip HTML lives in `src/chips.ts`
 - `src/i18n.ts`: UI text (English, Korean, Chinese, Japanese)
 - `src/characters.ts`: Dam drawings generated from `art/dam/` (`node tools/gen-characters.mjs`; do not edit by hand)
 - `tools/screenshots.mjs`: regenerates `assets/screenshot-*.png` from the real panel code (`node tools/screenshots.mjs`, needs bun and Chrome)

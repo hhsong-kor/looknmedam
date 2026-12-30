@@ -1,5 +1,5 @@
 // 업데이트 소식 한 줄: 새 버전으로 바뀐 뒤 패널 맨 위에 "0.19.0으로 업데이트됨 · 새로워진 점 ×" 를 띄운다.
-// 판단은 워커가 시작할 때 한다 (src/worker.ts). 네트워크는 쓰지 않는다: 지금 버전과 저장해 둔 "본 버전"만 견준다.
+// 판단은 워커가 시작할 때 한다 (src/worker/boot.ts). 네트워크는 쓰지 않는다: 지금 버전과 저장해 둔 "본 버전"만 견준다.
 import { esc } from './chips'
 import { t, type Lang } from './i18n'
 import { REPO_URL } from './report'

@@ -226,7 +226,7 @@ export function shellHtml(lang: Lang): string {
     `<div id="set" role="region" aria-labelledby="setT"></div><div id="upd" role="status"></div><div id="tabs"></div><div id="err"></div>` +
     `<div id="list"><div class="empty">${esc(m.loading)}</div></div><div id="closed"></div>` +
     `<input id="file" type="file" accept="image/png,image/jpeg,image/gif,image/webp,image/svg+xml" hidden>` +
-    // 책갈피를 꽂거나 뺀 뒤의 짧은 안내 (글자와 되돌리기는 panel.ts 의 say 가 넣는다)
+    // 책갈피를 꽂거나 뺀 뒤의 짧은 안내 (글자와 되돌리기는 panel/marks.ts 의 say 가 넣는다)
     `<div id="say" role="status"></div>${BOW_COLORS}`
   )
 }

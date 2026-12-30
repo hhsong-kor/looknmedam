@@ -1,11 +1,11 @@
 // 책갈피 목록과 그 화면 (순수 함수). 자료는 모두 지어낸 값이다
-// @ts-expect-error 플러그인 타입에는 Node 가 없지만 orca plugin test 는 Node 에서 돈다
-import { readFileSync } from 'node:fs'
 import { assert, test } from 'orca/testing'
 import { DAM } from './characters'
 import { chipHtml, esc, shellHtml, tabsHtml } from './chips'
 import { artOf, folderArtOf, SIZE_PX, SIZES } from './custom'
 import { focusTargets, groupRows, listEntries } from './groups'
+import { panelSource } from './panel-source'
+import { STYLE as PANEL_STYLE } from './panel/style'
 import { MESSAGES, t, type Lang } from './i18n'
 import { addPin, isPinKey, markRows, MAX_PINS, parsePins, pinnedKeys, pinOf, removePin, withChanges, type Pin, type PinView } from './pins'
 import { countByCategory, DEFAULT_ORDER, sortRows, type Category, type Kind, type Row } from './sessions'
@@ -253,8 +253,8 @@ test('화면 문구: 네 언어 모두 있고, 상한의 개수가 들어 있다
 })
 
 // ── 패널 CSS ────────────────────────────────────────────────────────────
-const PANEL: string = readFileSync(new URL('./panel.ts', import.meta.url), 'utf8')
-const STYLE = PANEL.slice(PANEL.indexOf('const STYLE = `')).split('`')[1].replace(/\/\*[\s\S]*?\*\//g, '')
+const PANEL: string = panelSource()
+const STYLE = PANEL_STYLE.replace(/\/\*[\s\S]*?\*\//g, '')
 const rule = (selector: string): string =>
   [...STYLE.matchAll(/([^{}]+)\{([^{}]*)\}/g)].filter((x) => x[1].split(',').map((v) => v.trim()).includes(selector)).map((x) => x[2]).join('')
 

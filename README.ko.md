@@ -166,8 +166,13 @@ orca plugin dev watch . --json   # Orca에 올려 두고 저장할 때마다 다
 - `src/groups.ts`: 내 차례와 프로젝트 폴더, 접힘, 그 HTML (순수 함수)
 - `src/closed.ts`: 최근에 닫은 세션 목록 (하루 보관, 최대 10개, 저장값 읽기. 순수 함수)
 - `src/pins.ts`: 책갈피의 순서·상한, 저장값 읽기, 목록의 세션과 잇기 (순수 함수)
-- `src/worker.ts`: 상태 수집, 상태 표시줄, 알림, 단축키·명령, 패널 요청 처리
-- `panel/index.html` → `src/panel.ts`: 사이드바 패널. 칩 HTML은 `src/chips.ts`
+- `src/worker.ts`: 워커의 부품을 만들고 잇고, 단축키·명령을 등록. 부품은 `src/worker/`에 있음:
+  - `core.ts`(부품이 함께 보는 값), `store.ts`(저장해 두는 표시), `prefs.ts`(설정과 접힘)
+  - `sync.ts`(모든 워크스페이스 읽기), `events.ts`(Orca가 알려 오는 것), `rows.ts`(세션 하나의 상태 바꾸기), `screens.ts`(터미널 화면 읽기), `tabs.ts`(탭 이름과 앞 탭), `titles.ts`, `seen.ts`, `closing.ts`
+  - `list.ts`(패널 목록, 상태 표시줄, 알림), `requests.ts`(패널 요청 처리), `open.ts`, `pins.ts`
+- `panel/index.html` → `src/panel.ts`: 사이드바 패널. 목록 읽기, 그리기, 누름 처리. 부품은 `src/panel/`에 있음:
+  - `style.ts`(색 변수와 배치 CSS), `list.ts`(목록을 화면에 놓기), `look.ts`(순서, 크기, 색, 목록 모양, 접힘), `settings.ts`(⚙ 화면), `slots.ts`·`pictures.ts`(내 그림), `marks.ts`(책갈피)
+  - 칩 HTML은 `src/chips.ts`
 - `src/i18n.ts`: 화면 글자 (영어·한국어·중국어·일본어)
 - `src/characters.ts`: `art/dam/`에서 만든 담이 그림 (`node tools/gen-characters.mjs`로 다시 만듦, 직접 고치지 않음)
 - `tools/screenshots.mjs`: 실제 패널 코드로 `assets/screenshot-*.png`를 다시 찍음 (`node tools/screenshots.mjs`, bun·Chrome 필요)

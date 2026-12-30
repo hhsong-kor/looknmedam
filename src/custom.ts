@@ -195,7 +195,7 @@ const VIEW_MIX: Record<Strength, { light: number; dark: number }> = {
 const HEX = /^#[0-9a-f]{6}$/i
 const isViewColor = (v: unknown): v is ViewColor => VIEW_COLORS.some((c) => c === v)
 
-/** 패널 STYLE 의 칩 배경·글자색 (panel.ts 와 같아야 한다. custom.test 가 맞춰 본다).
+/** 패널 STYLE 의 칩 배경·글자색 (panel/style.ts 와 같아야 한다. custom.test 가 맞춰 본다).
  *  보고 있는 칩은 이 배경에 색을 섞으므로, 그 위 글자 대비를 여기서 계산한다 */
 export const VIEW_BASE = {
   light: { '--chip': '#F1F3F5', '--chip-hover': '#E9ECEF', '--chip-fg': '#212529', '--muted': '#868E96', '--wait-fg': '#D9480F', '--done-fg': '#2B8A3E', '--work-fg': '#4263EB', '--stop-fg': '#C92A2A', '--pj-fg': '#495057', '--pv-fg': '#495057' },

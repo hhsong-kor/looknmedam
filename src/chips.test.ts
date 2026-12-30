@@ -1,10 +1,10 @@
 // 패널 칩 HTML·상태 표시줄 문구·화면 글자 (순수 함수)
-// @ts-expect-error 플러그인 타입에는 Node 가 없지만 orca plugin test 는 Node 에서 돈다
-import { readFileSync } from 'node:fs'
 import { assert, test } from 'orca/testing'
 import { DAM } from './characters'
 import { ago, chipHtml, closedHtml, esc, firstFit, listHtml, listItems, shellHtml, splitProject, tabsHtml } from './chips'
 import type { Closed } from './closed'
+import { panelSource } from './panel-source'
+import { STYLE as PANEL_STYLE } from './panel/style'
 import { langOf, MESSAGES, t, type Lang } from './i18n'
 import { backgroundShells, countByCategory, displayTitle, expired, hasQuestion, oldestWaiting, previewLines, statusLine, waitScreen, type Row } from './sessions'
 import * as sessions from './sessions'
@@ -498,7 +498,7 @@ test('placeOf: 프로젝트가 워크스페이스 이름과 다를 때만 "프�
 })
 
 // ── 패널 뼈대 (0.24): 바(⚙·의견·별)가 분류 탭 위, 패널의 맨 위에 있다. 바에는 아이콘만 있다 ──────────────────
-const PANEL_SRC: string = readFileSync(new URL('./panel.ts', import.meta.url), 'utf8')
+const PANEL_SRC: string = panelSource()
 const LANGS = Object.keys(MESSAGES) as Lang[]
 /** 바 안의 버튼들 (HTML 조각) */
 const barButtons = (lang: Lang): string[] => {
@@ -585,7 +585,7 @@ test('의견·별의 설명은 누르면 브라우저에 무엇이 열리는지 
 })
 
 test('바의 설명은 기다림 없이 바 아래에 뜨고, 업데이트 소식·탭·목록 위에 겹치며, 바의 너비를 넘지 않는다', () => {
-  const style: string = PANEL_SRC.slice(PANEL_SRC.indexOf('const STYLE = `')).split('`')[1].replace(/\/\*[\s\S]*?\*\//g, '')
+  const style: string = PANEL_STYLE.replace(/\/\*[\s\S]*?\*\//g, '')
   const rule = (sel: string) => new RegExp(`(?:^|[}\\n])\\s*${sel.replace(/[.*+?^$()[\]{}|\\]/g, '\\$&')} \\{([^}]*)\\}`).exec(style)?.[1] ?? ''
   // 커서를 올리거나 키보드 초점이 오면 바로 (CSS 만으로 그려서 기다림이 없다)
   const tip = rule('#bar button:hover::after, #bar button:focus-visible::after, #dismissAll:hover::after, #dismissAll:focus-visible::after')
@@ -673,7 +673,7 @@ test('✓✓ 가 숨을 때 그 버튼에 초점이 있었으면 활성 분류 �
 test('패널 뼈대: 패널이 그 뼈대를 그대로 쓰고, 예전 아래 바(#foot)는 남아 있지 않다', () => {
   assert.match(PANEL_SRC, /document\.body\.innerHTML = shellHtml\(lang\)/)
   assert.ok(!PANEL_SRC.includes('#foot') && !PANEL_SRC.includes('id="foot"'))
-  const style: string = PANEL_SRC.slice(PANEL_SRC.indexOf('const STYLE = `')).split('`')[1].replace(/\/\*[\s\S]*?\*\//g, '')
+  const style: string = PANEL_STYLE.replace(/\/\*[\s\S]*?\*\//g, '')
   // 설정 화면이 열리면 바도 함께 숨는다 (패널 전체가 설정 화면)
   assert.match(style, /body\.set-open #bar,/)
   // 바에는 배경이 없고 탭 바에 붙는다. 탭 바의 회색은 그대로
