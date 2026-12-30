@@ -1,7 +1,7 @@
 // 목록 묶기: '내 차례'(승인·멈춤)를 늘 펼쳐 두고, 나머지 세션은 프로젝트별 폴더로 접어 둔다 (프로젝트가 없으면 워크스페이스별).
 // 순수 함수 (DOM 을 쓰지 않아 Node 테스트가 된다). 화면에 넣는 일은 panel/list.ts, 저장은 panel/look.ts 가 한다.
 import { DAM, type Art } from './characters'
-import { chipHtml, esc, ICON_CHECKS, listItems, markHtml } from './chips'
+import { chipHtml, choiceHtml, esc, ICON_CHECKS, listItems, markHtml } from './chips'
 import { t, type Lang } from './i18n'
 import { pinnedKeys, type PinView } from './pins'
 import { categoryOf, countByCategory, isBackground, matches, type Category, type Counts, type Kind, type Row } from './sessions'
@@ -476,9 +476,8 @@ export function listEntries(
 /** 설정 화면의 '목록 모양' 부분 */
 export function layoutSectionHtml(layout: ListLayout, lang: Lang): string {
   const m = t(lang)
-  const buttons = LIST_LAYOUTS.map((x) => `<button type="button" data-layout="${x}" aria-pressed="${x === layout}">${esc(m.layout[x])}</button>`).join('')
   return (
     `<section aria-labelledby="layoutT"><h4 id="layoutT">${esc(m.layoutTitle)}</h4><p>${esc(m.layoutHint)}</p>` +
-    `<div class="sizes">${buttons}</div></section>`
+    `${choiceHtml('layout', LIST_LAYOUTS, layout, m.layout)}</section>`
   )
 }

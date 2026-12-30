@@ -1,6 +1,10 @@
 // 화면 글자 (영어·한국어·중국어 간체·일본어). Orca 의 UI 언어(orca.locale)를 따른다.
 // 모르는 언어는 영어로 보여 준다.
 export type Lang = 'en' | 'ko' | 'zh' | 'ja'
+export type Season = 'spring' | 'summer' | 'autumn' | 'winter'
+/** '계절 따라 바꾸기'가 계절마다 무엇을 보이는가 (src/themes.ts 의 seasonPlan 이 테마 목록에서 만든다).
+ *  shown: 테마가 있는 계절과 그 계절에 보일 테마의 이름 (테마가 여럿이라 고른 것이 보이는 계절은 null), plain: 아직 테마가 없어 기본으로 보이는 계절 */
+export type SeasonPlan = { shown: readonly (readonly [Season, string | null])[]; plain: readonly Season[] }
 export type Kind = 'waiting' | 'stopped' | 'done' | 'working' | 'idle'
 export type Filter = 'all' | Kind
 
@@ -108,6 +112,8 @@ type Messages = {
   viewHint: string
   viewColor: { cyan: string; blue: string; violet: string; pink: string; orange: string; yellow: string; green: string; gray: string }
   viewCustom: string
+  /** 보고 있는 곳의 색을 테마의 색으로 되돌리는 단추 */
+  viewTheme: string
   strengthTitle: string
   strength: { soft: string; normal: string; strong: string }
   viewDemo: string
@@ -180,9 +186,58 @@ type Messages = {
   markOpenFailed: string
   /** '한 목록' 모양에서 책갈피 아래 나머지 세션의 제목 */
   others: string
+  /** 설정 화면의 '테마' 칸 (src/themes.ts) */
+  themeTitle: string
+  themeHint: string
+  /** 테마 없음(0.27 까지의 모습)과 내 그림 테마의 이름. 나머지 테마의 이름은 테마 자료(THEMES)에 있다 */
+  themeNone: string
+  themeOwn: string
+  /** 세션이 완료되면 조각(꽃잎·눈송이…)을 날리는 스위치. piece: 그 테마의 조각 이름 */
+  fallLabel: (piece: string) => string
+  fallHint: string
+  seasonLabel: string
+  /** '계절 따라 바꾸기'의 설명. 스위치는 계절 테마를 골랐을 때만 나오므로 plan.shown 은 비어 있지 않다 */
+  seasonHint: (plan: SeasonPlan) => string
+  season: Record<Season, string>
+  /** 계절 따라 바꾸기 때문에 고른 테마와 보이는 테마가 다를 때의 한 줄 */
+  seasonNow: (season: string, theme: string) => string
+  /** 내 그림 칸: 그림이 없을 때의 이름과 받는 종류, 넣은 그림의 크기 */
+  ownDrop: string
+  ownTypes: string
+  ownInfo: (w: number, h: number, size: string) => string
+  /** 놓는 방법 셋과 방법마다의 권장 크기 */
+  ownFitTitle: string
+  ownFit: Record<'top' | 'fill' | 'tile', string>
+  ownGuide: Record<'top' | 'fill' | 'tile', string>
+  /** 놓는 방법과 그림 크기가 맞는지의 안내 (src/backdrop.ts 의 adviceOf). w: 그림의 가로, need: 권장 가로 (px) */
+  ownAdvice: { tileGood: string; tileBad: string; narrow: (w: number, need: number) => string; shrunk: (w: number, need: number) => string; cropped: string; good: string }
+  ownVeilTitle: string
+  ownVeil: Record<'high' | 'mid' | 'low', string>
+  ownLocal: string
+  ownError: string
+  ownMoving: string
+  ownTooBig: (size: string, max: string) => string
+  ownSaving: string
 }
 
 const join = (parts: (string | false)[]) => parts.filter(Boolean).join(' · ')
+
+/** 계절 이름. 계절 안내(seasonHint)와 '지금은 ○○이라'(seasonNow)가 같이 쓴다 */
+const SEASON: Record<Lang, Record<Season, string>> = {
+  en: { spring: 'spring', summer: 'summer', autumn: 'autumn', winter: 'winter' },
+  ko: { spring: '봄', summer: '여름', autumn: '가을', winter: '겨울' },
+  zh: { spring: '春天', summer: '夏天', autumn: '秋天', winter: '冬天' },
+  ja: { spring: '春', summer: '夏', autumn: '秋', winter: '冬' }
+}
+/** 'a' / 'a and b' / 'a, b and c' 처럼 잇는다. comma·and: 그 언어의 쉼표와 '그리고' */
+const listed = (items: string[], comma: string, and: string): string =>
+  items.length > 1 ? `${items.slice(0, -1).join(comma)}${and}${items[items.length - 1]}` : items[0]
+/** 한국어 조사 '(으)로': 앞말의 끝 글자에 받침이 있으면(ㄹ 받침은 빼고) '으로', 받침이 없거나 한글이 아니면 '로' */
+const ro = (word: string): string => {
+  const code = word.charCodeAt(word.length - 1) - 0xac00
+  const last = code >= 0 && code <= 11171 ? code % 28 : 0
+  return last === 0 || last === 8 ? '로' : '으로'
+}
 
 export const MESSAGES: Record<Lang, Messages> = {
   en: {
@@ -258,6 +313,7 @@ export const MESSAGES: Record<Lang, Messages> = {
     viewHint: 'Used for its chip background, the eye and its workspace name. Adjusted for light and dark themes.',
     viewColor: { cyan: 'Teal', blue: 'Blue', violet: 'Violet', pink: 'Pink', orange: 'Orange', yellow: 'Yellow', green: 'Green', gray: 'Gray' },
     viewCustom: 'Custom',
+    viewTheme: 'Theme color',
     strengthTitle: 'Strength',
     strength: { soft: 'Subtle', normal: 'Normal', strong: 'Strong' },
     viewDemo: 'Workspace you are viewing',
@@ -311,7 +367,47 @@ export const MESSAGES: Record<Lang, Messages> = {
     markNone: 'Can’t open now',
     markNotOpen: 'not open',
     markOpenFailed: 'Could not open it',
-    others: 'Other sessions'
+    others: 'Other sessions',
+    themeTitle: 'Theme',
+    themeHint: 'Changes the colors and look of the panel. Approval, stopped and done colors stay the same in every theme.',
+    themeNone: 'Default',
+    themeOwn: 'My picture',
+    fallLabel: (piece) => `Scatter ${piece} when a session is done`,
+    fallHint: 'Only once, at the moment a session finishes. Paused while Reduce motion is on in your system settings.',
+    seasonLabel: 'Follow the seasons',
+    seasonHint: ({ shown, plain }) => {
+      const first = `Shows ${listed(shown.map(([season, theme]) => `${theme ?? `your ${SEASON.en[season]} theme`} in ${SEASON.en[season]}`), ', ', ' and ')}.`
+      if (!plain.length) return first
+      const seasons = listed(plain.map((season) => SEASON.en[season]), ', ', ' and ')
+      return `${first} ${seasons[0].toUpperCase()}${seasons.slice(1)} ${plain.length > 1 ? 'show Default until their themes arrive' : 'shows Default until its theme arrives'}.`
+    },
+    season: SEASON.en,
+    seasonNow: (season, theme) => `It is ${season} now, so the ${theme} theme is shown.`,
+    ownDrop: 'Drop a picture here',
+    ownTypes: 'PNG, JPG, WebP',
+    ownInfo: (w, h, size) => `${w}×${h} px, saved as ${size}`,
+    ownFitTitle: 'Placement',
+    ownFit: { top: 'Fit to top', fill: 'Fill', tile: 'Tile' },
+    ownGuide: {
+      top: 'At least 840 px wide, any height. If the panel is longer than the picture, the rest continues in the color of the picture’s bottom edge.',
+      fill: 'A tall picture of about 840×2000 px works best. The sides or the bottom are cropped to the panel, so keep what matters at the top center.',
+      tile: 'A 256×256 px square that repeats seamlessly on every side works best. It fills a panel of any length.'
+    },
+    ownAdvice: {
+      tileGood: 'A good size for a pattern.',
+      tileBad: 'A small square picture suits a pattern. For this one, try Fit to top.',
+      narrow: (w, need) => `This picture is ${w} px wide and may look blurry. ${need} px or wider stays sharp.`,
+      shrunk: (w) => `This picture is detailed, so it was saved ${w} px wide and may look a little blurry. Cropping it shorter keeps it sharper.`,
+      cropped: 'In a long panel much of the left and right is cropped. Try Fit to top.',
+      good: 'This picture is large enough.'
+    },
+    ownVeilTitle: 'Picture strength',
+    ownVeil: { high: 'Subtle', mid: 'Normal', low: 'Strong' },
+    ownLocal: 'Large pictures are made smaller for you and stay on this computer.',
+    ownError: 'Could not open that picture. Choose a PNG, JPG or WebP picture.',
+    ownMoving: 'A moving picture cannot be used as a background. Choose a still picture.',
+    ownTooBig: (s, max) => `This file is ${s}. Use a picture up to ${max}.`,
+    ownSaving: 'Making the picture smaller and saving it…'
   },
   ko: {
     tab: { all: '전체', waiting: '승인', stopped: '멈춤', done: '완료', working: '작업', idle: '확인함' },
@@ -387,6 +483,7 @@ export const MESSAGES: Record<Lang, Messages> = {
     viewHint: '지금 보고 있는 워크스페이스의 칩 배경·눈·이름에 쓰는 색입니다. 밝은·어두운 테마에 맞게 조절됩니다.',
     viewColor: { cyan: '청록', blue: '파랑', violet: '보라', pink: '분홍', orange: '주황', yellow: '노랑', green: '초록', gray: '회색' },
     viewCustom: '직접 고르기',
+    viewTheme: '테마 색',
     strengthTitle: '진하기',
     strength: { soft: '옅게', normal: '보통', strong: '진하게' },
     viewDemo: '보고 있는 워크스페이스',
@@ -440,7 +537,46 @@ export const MESSAGES: Record<Lang, Messages> = {
     markNone: '지금 열 수 없음',
     markNotOpen: '열려 있지 않음',
     markOpenFailed: '열지 못했어요',
-    others: '그 밖의 세션'
+    others: '그 밖의 세션',
+    themeTitle: '테마',
+    themeHint: '패널의 색과 모양을 바꿔요. 승인·멈춤·완료 색은 어느 테마에서나 같아요.',
+    themeNone: '기본',
+    themeOwn: '내 그림',
+    fallLabel: (piece) => `완료되면 ${piece} 날리기`,
+    fallHint: '세션이 끝날 때 한 번만 날려요. 시스템에서 동작 줄이기를 켜면 쉬어요.',
+    seasonLabel: '계절 따라 바꾸기',
+    // 계절 이름은 넷 다 받침으로 끝나 뒤 문장의 조사는 늘 '은'이다
+    seasonHint: ({ shown, plain }) => {
+      const themes = shown.map(([season, theme]) => `${SEASON.ko[season]}에는 ${theme ?? `고른 ${SEASON.ko[season]} 테마`}`).join(', ')
+      return `${themes}${ro(themes)} 바뀌어요.` + (plain.length ? ` ${plain.map((season) => SEASON.ko[season]).join('·')}은 테마가 나올 때까지 기본으로 보여요.` : '')
+    },
+    season: SEASON.ko,
+    seasonNow: (season, theme) => `지금은 ${season}이라 ${theme} 테마를 보여 줘요.`,
+    ownDrop: '그림을 여기에 놓으세요',
+    ownTypes: 'PNG, JPG, WebP',
+    ownInfo: (w, h, size) => `${w}×${h}px, 저장 크기 ${size}`,
+    ownFitTitle: '놓는 방법',
+    ownFit: { top: '위에 맞추기', fill: '꽉 채우기', tile: '무늬 반복' },
+    ownGuide: {
+      top: '가로 840px 이상, 세로는 자유예요. 패널이 그림보다 길면 아래는 그림 끝 색으로 자연스럽게 이어져요.',
+      fill: '840×2000px 안팎의 세로 그림이 좋아요. 패널 모양에 따라 양옆이나 아래가 잘리니 중요한 것은 위쪽 가운데에 두세요.',
+      tile: '256×256px 정사각형, 상하좌우가 이어지는 그림이 좋아요. 아무리 긴 패널도 끝없이 채워요.'
+    },
+    ownAdvice: {
+      tileGood: '무늬로 쓰기 좋은 크기예요.',
+      tileBad: '무늬에는 작은 정사각형 그림이 어울려요. 이 그림은 위에 맞추기를 권해요.',
+      narrow: (w, need) => `가로가 ${w}px라 흐릴 수 있어요. ${need}px 이상이면 선명해요.`,
+      shrunk: (w) => `그림이 복잡해서 가로 ${w}px로 줄여 저장했어요. 조금 흐릴 수 있으니 세로를 짧게 자르면 더 선명해요.`,
+      cropped: '패널이 길면 양옆이 많이 잘려요. 위에 맞추기를 권해요.',
+      good: '이 그림은 크기가 충분해요.'
+    },
+    ownVeilTitle: '그림 진하기',
+    ownVeil: { high: '옅게', mid: '보통', low: '진하게' },
+    ownLocal: '큰 그림은 알아서 줄여 이 컴퓨터에만 저장해요.',
+    ownError: '이 그림은 열 수 없어요. PNG, JPG, WebP 그림을 골라 주세요.',
+    ownMoving: '움직이는 그림은 배경으로 쓸 수 없어요. 멈춘 그림을 골라 주세요.',
+    ownTooBig: (s, max) => `이 파일은 ${s}예요. ${max} 이하의 그림을 써 주세요.`,
+    ownSaving: '그림을 줄여 저장하는 중이에요…'
   },
   zh: {
     tab: { all: '全部', waiting: '待批准', stopped: '已停止', done: '已完成', working: '进行中', idle: '已查看' },
@@ -515,6 +651,7 @@ export const MESSAGES: Record<Lang, Messages> = {
     viewHint: '用于正在查看的工作区的卡片背景、眼睛图标和工作区名称，并按浅色和深色主题自动调整。',
     viewColor: { cyan: '青色', blue: '蓝色', violet: '紫色', pink: '粉色', orange: '橙色', yellow: '黄色', green: '绿色', gray: '灰色' },
     viewCustom: '自定义',
+    viewTheme: '主题色',
     strengthTitle: '浓度',
     strength: { soft: '浅', normal: '标准', strong: '深' },
     viewDemo: '正在查看的工作区',
@@ -568,7 +705,45 @@ export const MESSAGES: Record<Lang, Messages> = {
     markNone: '暂时无法打开',
     markNotOpen: '未打开',
     markOpenFailed: '无法打开',
-    others: '其他会话'
+    others: '其他会话',
+    themeTitle: '主题',
+    themeHint: '更改面板的颜色和外观。需要批准、已停止、已完成的颜色在所有主题中都相同。',
+    themeNone: '默认',
+    themeOwn: '我的图片',
+    fallLabel: (piece) => `完成时飘落${piece}`,
+    fallHint: '只在会话结束的那一刻飘落一次。在系统中开启“减弱动态效果”时会暂停。',
+    seasonLabel: '跟随季节',
+    // '你选的冬季主题': 계절 이름의 첫 글자(冬)에 季 를 붙인다
+    seasonHint: ({ shown, plain }) =>
+      `${shown.map(([season, theme]) => `${SEASON.zh[season]}显示${theme ?? `你选的${SEASON.zh[season][0]}季主题`}`).join('，')}。` +
+      (plain.length ? `${listed(plain.map((season) => SEASON.zh[season]), '、', '和')}在主题推出之前显示默认。` : ''),
+    season: SEASON.zh,
+    seasonNow: (season, theme) => `现在是${season}，所以显示${theme}主题。`,
+    ownDrop: '把图片拖到这里',
+    ownTypes: 'PNG、JPG、WebP',
+    ownInfo: (w, h, size) => `${w}×${h}px，保存大小 ${size}`,
+    ownFitTitle: '摆放方式',
+    ownFit: { top: '顶部对齐', fill: '铺满', tile: '平铺图案' },
+    ownGuide: {
+      top: '宽度 840px 以上，高度不限。面板比图片长时，下方会用图片底边的颜色自然延续。',
+      fill: '建议使用约 840×2000px 的竖图。两侧或底部会按面板形状被裁掉，请把重要内容放在上方中间。',
+      tile: '建议使用 256×256px、上下左右可以衔接的正方形图片。再长的面板也能铺满。'
+    },
+    ownAdvice: {
+      tileGood: '这个尺寸很适合做图案。',
+      tileBad: '图案适合用小的正方形图片。这张图片建议使用顶部对齐。',
+      narrow: (w, need) => `宽度只有 ${w}px，可能会模糊。${need}px 以上会更清晰。`,
+      shrunk: (w) => `图片比较复杂，已缩小到宽 ${w}px 保存，可能略显模糊。把图片裁短一些会更清晰。`,
+      cropped: '面板较长时两侧会被裁掉很多。建议使用顶部对齐。',
+      good: '这张图片足够大。'
+    },
+    ownVeilTitle: '图片浓度',
+    ownVeil: { high: '浅', mid: '标准', low: '深' },
+    ownLocal: '较大的图片会自动缩小，并且只保存在这台电脑上。',
+    ownError: '无法打开这张图片。请选择 PNG、JPG 或 WebP 图片。',
+    ownMoving: '动态图片不能用作背景。请选择静态图片。',
+    ownTooBig: (s, max) => `这个文件有 ${s}。请使用 ${max} 以内的图片。`,
+    ownSaving: '正在缩小并保存图片…'
   },
   ja: {
     tab: { all: 'すべて', waiting: '承認', stopped: '停止', done: '完了', working: '作業中', idle: '確認済み' },
@@ -643,6 +818,7 @@ export const MESSAGES: Record<Lang, Messages> = {
     viewHint: '表示中のワークスペースのチップの背景・目のアイコン・ワークスペース名に使う色です。ライト・ダークテーマに合わせて調整されます。',
     viewColor: { cyan: 'ティール', blue: 'ブルー', violet: 'バイオレット', pink: 'ピンク', orange: 'オレンジ', yellow: 'イエロー', green: 'グリーン', gray: 'グレー' },
     viewCustom: 'カスタム',
+    viewTheme: 'テーマの色',
     strengthTitle: '濃さ',
     strength: { soft: '淡い', normal: '標準', strong: '濃い' },
     viewDemo: '表示中のワークスペース',
@@ -696,7 +872,44 @@ export const MESSAGES: Record<Lang, Messages> = {
     markNone: 'いまは開けません',
     markNotOpen: '開いていません',
     markOpenFailed: '開けませんでした',
-    others: 'その他のセッション'
+    others: 'その他のセッション',
+    themeTitle: 'テーマ',
+    themeHint: 'パネルの色と見た目を変えます。承認・停止・完了の色はどのテーマでも同じです。',
+    themeNone: '標準',
+    themeOwn: 'マイ画像',
+    fallLabel: (piece) => `完了したら${piece}を舞わせる`,
+    fallHint: 'セッションが終わったときに一度だけ舞います。システムで「視差効果を減らす」をオンにすると止まります。',
+    seasonLabel: '季節に合わせて変える',
+    seasonHint: ({ shown, plain }) =>
+      `${shown.map(([season, theme]) => `${SEASON.ja[season]}は${theme ?? `選んだ${SEASON.ja[season]}のテーマ`}`).join('、')}に変わります。` +
+      (plain.length ? `${plain.map((season) => SEASON.ja[season]).join('と')}はテーマが追加されるまで標準で表示します。` : ''),
+    season: SEASON.ja,
+    seasonNow: (season, theme) => `今は${season}なので、${theme}のテーマを表示しています。`,
+    ownDrop: '画像をここにドロップ',
+    ownTypes: 'PNG・JPG・WebP',
+    ownInfo: (w, h, size) => `${w}×${h}px、保存サイズ ${size}`,
+    ownFitTitle: '置き方',
+    ownFit: { top: '上に合わせる', fill: '全体に広げる', tile: '模様としてくり返す' },
+    ownGuide: {
+      top: '横 840px 以上、縦は自由です。パネルが画像より長いときは、下は画像の下端の色で自然に続きます。',
+      fill: '840×2000px くらいの縦長の画像がおすすめです。パネルの形に合わせて左右や下が切れるので、大事な部分は上の中央に置いてください。',
+      tile: '256×256px の正方形で、上下左右がつながる画像がおすすめです。どんなに長いパネルもすき間なく埋めます。'
+    },
+    ownAdvice: {
+      tileGood: '模様にちょうどよいサイズです。',
+      tileBad: '模様には小さな正方形の画像が合います。この画像は「上に合わせる」がおすすめです。',
+      narrow: (w, need) => `横が ${w}px なので、ぼやけることがあります。${need}px 以上ならくっきり表示されます。`,
+      shrunk: (w) => `画像が細かいため、横 ${w}px に縮小して保存しました。少しぼやけることがあります。縦を短く切り取るとくっきりします。`,
+      cropped: 'パネルが長いと左右が大きく切れます。「上に合わせる」がおすすめです。',
+      good: 'この画像は十分な大きさです。'
+    },
+    ownVeilTitle: '画像の濃さ',
+    ownVeil: { high: '淡い', mid: '標準', low: '濃い' },
+    ownLocal: '大きい画像は自動で小さくして、このコンピューターにだけ保存します。',
+    ownError: 'この画像は開けません。PNG・JPG・WebP の画像を選んでください。',
+    ownMoving: '動く画像は背景に使えません。静止画を選んでください。',
+    ownTooBig: (s, max) => `このファイルは ${s} です。${max} までの画像を使ってください。`,
+    ownSaving: '画像を小さくして保存しています…'
   }
 }
 

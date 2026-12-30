@@ -1,22 +1,22 @@
 // 내 그림 칸: 칸마다 그림을 고르거나 끌어 놓아 넣고 빼기, 진행·오류 안내
-import { DAM, type Art } from '../characters'
-import { artOf, folderArtOf, keepsWhole, keyOf, parseCustom, PICTURE_SLOTS, readSlots, slotJobs, type CustomArt, type PictureSlot } from '../custom'
+import type { Art } from '../characters'
+import { artOf, folderArtOf, keepsWhole, keyOf, parseCustom, PICTURE_SLOTS, readSlots, slotJobs, type CustomArt, type Note, type PictureSlot } from '../custom'
 import { fileSizeText } from '../gif'
 import { latestRead } from '../groups'
-import { $, m } from './dom'
-import { shrink } from './pictures'
+import { $, fileDrops, m } from './dom'
+import { look } from './look'
+import { MAX_FILE_BYTES, shrink } from './pictures'
 import { render } from './redraw'
 
 /** 사용자가 올린 그림 (없으면 담이) */
 export let custom: CustomArt | null = null
-export let art: Art = DAM
+/** 칩에 그릴 캐릭터. 담이는 지금 테마의 것이다 (도트 테마는 도트 담이) */
+export const art = (): Art => artOf(custom, look.dams.chip)
 /** 묶음 머리 줄의 폴더에 넣을 그림 (폴더 속 그림 → 내 캐릭터 → 담이 얼굴) */
-export let folder: Art = folderArtOf(null)
+export const folder = (): Art => folderArtOf(custom, look.dams.face)
 
 function useCustom(v: unknown): void {
   custom = parseCustom(v)
-  art = artOf(custom)
-  folder = folderArtOf(custom)
   render()
 }
 
@@ -26,7 +26,7 @@ const customReads = latestRead(() => readSlots((key) => orca.storage.get(key)), 
 export const loadCustom = (): Promise<void> => customReads.run()
 
 /** 칸마다 지금 알릴 말. busy 는 진행 중이라는 안내, 아니면 오류. 한 칸의 일이 다른 칸의 말을 지우지 않는다 */
-export const slotNotes = new Map<PictureSlot, { text: string; busy: boolean }>()
+export const slotNotes = new Map<PictureSlot, Note>()
 export function showNotes(): void {
   for (const [id, busy] of [['charBusy', true], ['charErr', false]] as const) {
     const el = document.getElementById(id)
@@ -65,9 +65,6 @@ export async function resetDam(): Promise<void> {
   await Promise.all(PICTURE_SLOTS.map((s) => orca.storage.delete(keyOf(s)).catch(() => {})))
   await loadCustom()
 }
-
-/** 읽는 그림 파일의 크기 한도 */
-const MAX_FILE_BYTES = 20 * 1024 * 1024
 
 /** GIF 를 줄이는 동안 같은 칸에 다른 그림을 고르거나 뺐으면 나중에 시킨 쪽만 남긴다 */
 const jobs = slotJobs()
@@ -118,25 +115,4 @@ export function clearSlot(slot: PictureSlot): Promise<void> {
   return saveSlot(slot, null, job, m.charClearError)
 }
 
-const slotOf = (el: EventTarget | null) => (el as HTMLElement | null)?.closest?.<HTMLElement>('[data-slot]') ?? null
-$('set').addEventListener('dragover', (ev) => {
-  const s = slotOf(ev.target)
-  if (!s) return
-  ev.preventDefault()
-  s.classList.add('drag')
-})
-$('set').addEventListener('dragleave', (ev) => {
-  const s = slotOf(ev.target)
-  if (s && !s.contains(ev.relatedTarget as Node | null)) s.classList.remove('drag')
-})
-// 칸 밖에 놓은 파일로 패널이 그 파일을 열어 버리지 않게
-const isFileDrag = (ev: DragEvent) => !!ev.dataTransfer?.types?.includes('Files')
-document.addEventListener('dragover', (ev) => { if (isFileDrag(ev)) ev.preventDefault() })
-document.addEventListener('drop', (ev) => { if (isFileDrag(ev)) ev.preventDefault() })
-$('set').addEventListener('drop', (ev) => {
-  const s = slotOf(ev.target)
-  if (!s) return
-  ev.preventDefault()
-  s.classList.remove('drag')
-  void putPicture(s.dataset.slot as PictureSlot, ev.dataTransfer?.files?.[0])
-})
+fileDrops('[data-slot]', (box, file) => void putPicture(box.dataset.slot as PictureSlot, file))

@@ -5,8 +5,8 @@ import { assert, test } from 'orca/testing'
 import { DAM } from './characters'
 import { chipHtml, esc } from './chips'
 import { DAM_FOLDER, folderPicture, latestRead } from './groups'
-import { containSize, FOLDER_SLOT, folderArtOf, keepsWhole, PICTURE_SLOTS, readSlots, SLOTS, artOf, coverCrop, DEFAULT_VIEW, orderSectionHtml, parseView, settingsHtml, viewCss, VIEW_BASE, VIEW_COLORS, VIEW_KEY, viewSectionHtml, isCharacterKey, isImageDataUrl, keepsGif, keyOf, MAX_IMAGE_CHARS, MAX_SAVE_CHARS, parseCustom, parseSize, SIZE_KEY, SIZE_PX, SIZES, sizeSectionHtml, sizeVars, compactList, charSectionHtml, PICTURE_PX, parsePrefs, PREF_KEYS, prefsSectionHtml, slotJobs, stepKeep, TOGGLE_KEYS } from './custom'
-import { panelSource } from './panel-source'
+import { containSize, FOLDER_SLOT, folderArtOf, keepsWhole, PICTURE_SLOTS, readSlots, SLOTS, artOf, coverCrop, DEFAULT_VIEW, orderSectionHtml, parseView, pickColor, settingsHtml, viewCss, VIEW_BASE, VIEW_COLORS, VIEW_KEY, viewSectionHtml, isCharacterKey, isImageDataUrl, keepsGif, keyOf, MAX_IMAGE_CHARS, MAX_SAVE_CHARS, parseCustom, parseSize, SIZE_KEY, SIZE_PX, SIZES, sizeSectionHtml, sizeVars, compactList, charSectionHtml, PICTURE_PX, parsePrefs, PREF_KEYS, prefsSectionHtml, slotJobs, stepKeep, TOGGLE_KEYS } from './custom'
+import { panelFile, panelSource } from './panel-source'
 import { STYLE as PANEL_STYLE } from './panel/style'
 import { t } from './i18n'
 import { DEFAULT_ORDER, isDefaultOrder, moveKind, parseOrder, sortRows, type Row } from './sessions'
@@ -217,6 +217,24 @@ test('보고 있는 워크스페이스 색: 저장 값 검사 (틀린 필드만 
   // CSS 에 그대로 들어가면 안 되는 값은 기본 색으로
   for (const color of ['#12345', 'x;}body{', '#GGGGGG', 'red', '#ff8800;', ' #ff8800', 7]) assert.equal(parseView({ color, strength: 'soft' }).color, 'cyan')
   assert.deepEqual(parseView({ color: 'blue', strength: 'huge' }), { color: 'blue', strength: 'normal' })
+})
+
+test('보고 있는 워크스페이스 색: 견본을 눌러 고르면 골랐다는 표시(picked)가 남는다. 전부터 저장된 값은 표시 없이 그대로 읽힌다', () => {
+  assert.deepEqual(pickColor(DEFAULT_VIEW, 'cyan'), { color: 'cyan', strength: 'normal', picked: true })
+  assert.deepEqual(pickColor({ color: 'blue', strength: 'strong' }, '#FF8800'), { color: '#ff8800', strength: 'strong', picked: true })
+  assert.deepEqual(pickColor({ color: 'blue', strength: 'soft', picked: true }, 'x;}body{'), { color: 'cyan', strength: 'soft', picked: true })
+  // 저장소에서 읽을 때: 표시는 true 일 때만 남는다. 0.27 까지의 값에는 없다
+  assert.deepEqual(parseView({ color: 'cyan', strength: 'normal', picked: true }), { color: 'cyan', strength: 'normal', picked: true })
+  assert.deepEqual(parseView({ color: 'cyan', strength: 'strong' }), { color: 'cyan', strength: 'strong' })
+  for (const picked of [false, 'true', 1, null, {}]) assert.deepEqual(parseView({ color: 'blue', strength: 'normal', picked }), { color: 'blue', strength: 'normal' })
+  // 진하기만 바꿀 때는 표시가 그대로다 (패널은 지금 값에 진하기만 덮어 parseView 에 넘긴다)
+  assert.deepEqual(parseView({ ...pickColor(DEFAULT_VIEW, 'cyan'), strength: 'soft' }), { color: 'cyan', strength: 'soft', picked: true })
+  assert.deepEqual(parseView({ ...DEFAULT_VIEW, strength: 'soft' }), { color: 'cyan', strength: 'soft' })
+  // 패널: 견본을 누를 때와 직접 고르기 창에서 고를 때 모두 이 함수로 만든다
+  assert.match(panelFile('settings.ts'), /saveView\(pickColor\(view, colored\.dataset\.viewColor\)\)/)
+  assert.equal([...panelFile('look.ts').matchAll(/pickColor\(view, el\.value\)/g)].length, 2)
+  // 설정 화면의 견본은 표시와 상관없이 같은 색이 눌려 보인다
+  assert.equal(viewSectionHtml(pickColor(DEFAULT_VIEW, 'cyan'), 'ko'), viewSectionHtml(DEFAULT_VIEW, 'ko'))
 })
 
 test('보고 있는 워크스페이스 색: 밝은·어두운 테마 규칙 (청록·보통은 지금 밝은 값, 어두운 기본은 24%)', () => {

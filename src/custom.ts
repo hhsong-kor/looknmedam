@@ -5,7 +5,8 @@
 // 올린 SVG 도 패널에서 PNG 로 바꿔 저장하므로, 화면에는 <img> 로만 그린다 (그림 안의 스크립트가 돌 수 없다).
 // 폴더 속 그림(0.24): 워크스페이스 묶음의 폴더에 넣는 그림 한 장. 같은 저장소에 칸 하나(character.folder)를 더 쓴다.
 import { DAM, type Art } from './characters'
-import { artHtml, esc, EYE } from './chips'
+import { artHtml, choiceHtml, esc, EYE } from './chips'
+import { blend, contrast, hexOf, readable, rgbOf, type Rgb } from './color'
 import { folderHtml, folderPicture, layoutSectionHtml, type ListLayout } from './groups'
 import { t, type Lang } from './i18n'
 import { isDefaultOrder, type Kind } from './sessions'
@@ -19,6 +20,8 @@ export const FOLDER_SLOT = 'folder'
 /** 그림을 넣을 수 있는 모든 칸 (저장·되돌리기·다시 읽기의 대상) */
 export const PICTURE_SLOTS = [...SLOTS, FOLDER_SLOT] as const
 export type PictureSlot = (typeof PICTURE_SLOTS)[number]
+/** 그림 칸에 지금 알릴 말: busy 는 진행 안내, 아니면 오류 */
+export type Note = { text: string; busy: boolean }
 export type CustomArt = Partial<Record<PictureSlot, string>>
 export const keyOf = (s: PictureSlot): string => `character.${s}`
 export const isCharacterKey = (key: string): boolean => PICTURE_SLOTS.some((s) => keyOf(s) === key)
@@ -69,25 +72,31 @@ export function parseCustom(v: unknown): CustomArt | null {
 /** 그림 값은 검사를 거친 data URL 이라 바뀌는 글자가 없지만, 속성에 넣는 값이므로 이스케이프도 한다 */
 const img = (src: string) => `<img src="${esc(src)}" alt="" draggable="false">`
 
-/** 칩에 그릴 캐릭터. 상태 그림 → 공통 그림 → 담이 순서로 고른다 (폴더 속 그림은 칩에 쓰지 않는다) */
-export function artOf(custom: CustomArt | null): Art {
-  if (!custom) return DAM
+/** 칩에 그릴 캐릭터. 상태 그림 → 공통 그림 → 담이 순서로 고른다 (폴더 속 그림은 칩에 쓰지 않는다).
+ *  dam: 그림을 넣지 않은 상태에 쓰는 담이. 테마가 담이를 바꾸면 그 담이다 (도트 테마의 도트 담이, themes.ts) */
+export function artOf(custom: CustomArt | null, dam: Art = DAM): Art {
+  if (!custom) return dam
   const pick = (s: Exclude<Slot, 'all'>) => {
     const src = custom[s] ?? custom.all
-    return src ? img(src) : DAM[s]
+    return src ? img(src) : dam[s]
   }
   return { name: 'custom', waiting: pick('waiting'), stopped: pick('stopped'), done: pick('done'), working: pick('working'), idle: pick('idle') }
 }
 
 /** 폴더에 넣을 그림 (상태마다, 폴더 틀 없이): 폴더 속 그림이 있으면 상태와 상관없이 그 그림,
- *  없으면 칩과 같은 그림(내 캐릭터의 그 상태 그림 → 공통 그림 → 담이). 담이만 얼굴에 맞춰 자른다 (folderPicture) */
-export function folderArtOf(custom: CustomArt | null): Art {
-  const base = artOf(custom)
+ *  없으면 칩과 같은 그림(내 캐릭터의 그 상태 그림 → 공통 그림 → 담이). 담이만 얼굴에 맞춰 자른다 (folderPicture).
+ *  face: 테마가 담이를 바꿨을 때 폴더에 넣는 얼굴 그림 (이미 얼굴만 있는 그림이다) */
+export function folderArtOf(custom: CustomArt | null, face: Art = DAM): Art {
+  const base = artOf(custom, face)
   // 검사를 거치지 않은 값이 넘어와도 그림 data URL 이 아니면 쓰지 않는다
   const own = isImageDataUrl(custom?.folder) ? img(custom.folder) : null
   const pick = (s: Exclude<Slot, 'all'>) => folderPicture(own ?? base[s])
   return { name: 'folder', waiting: pick('waiting'), stopped: pick('stopped'), done: pick('done'), working: pick('working'), idle: pick('idle') }
 }
+
+/** 그림을 넣지 않은 곳에 쓰는 담이 한 쌍: 칩의 담이(chip)와 폴더에 넣는 얼굴(face). 도트 테마가 바꾼다 (themes.ts 의 lookOf) */
+export type Dams = { chip: Art; face: Art }
+export const PLAIN_DAMS: Dams = { chip: DAM, face: DAM }
 
 /** 그 칸의 그림을 자르지 않고 통째로 저장하는가. 폴더 속 그림만 그렇다 (칩의 여섯 칸은 동그랗게 보여서 가운데 정사각형으로 자른다) */
 export const keepsWhole = (slot: PictureSlot): boolean => slot === FOLDER_SLOT
@@ -149,12 +158,12 @@ export function sizeVars(size: Size): Record<'--art' | '--badge' | '--badge-font
  *  설정 화면에서는 목록이 숨어 있어, 미리보기가 없으면 목록으로 돌아가야 고른 크기가 보인다.
  *  미리보기는 목록의 칩과 같은 클래스(.chip·.art)로 그려 크기·모양이 같고, 지금 쓰는 캐릭터(작업 중 그림)를 보여 준다.
  *  누르는 곳이 아니라서 data-open·tabindex 가 없고, 화면 낭독기에는 눌린 버튼이 크기를 알리므로 읽히지 않게 한다 */
-export function sizeSectionHtml(size: Size, custom: CustomArt | null, lang: Lang): string {
+export function sizeSectionHtml(size: Size, custom: CustomArt | null, lang: Lang, dam: Art = DAM): string {
   const m = t(lang)
   // data-label: 굵은 글씨일 때의 너비를 미리 차지하는 데 쓴다 (패널 CSS 의 .sizes.fit button::after)
   const buttons = SIZES.map((s) => `<button type="button" data-size="${s}" aria-pressed="${s === size}" data-label="${esc(m.size[s])}">${esc(m.size[s])}</button>`).join('')
   const demo =
-    `<div class="size-demo" aria-hidden="true"><div class="chip st-working">${artHtml(artOf(custom).working)}` +
+    `<div class="size-demo" aria-hidden="true"><div class="chip st-working">${artHtml(artOf(custom, dam).working)}` +
     `<span class="body"><span class="line"><span class="name">${esc(m.sizeDemo)}</span></span>` +
     `<span class="sub"><span class="ws">${esc(m.size[size])}</span><span class="rest">&nbsp;· ${SIZE_PX[size]}px</span></span></span>` +
     `<span class="side"><span class="st">${esc(m.state.working)}</span></span></div></div>`
@@ -170,8 +179,10 @@ export const VIEW_COLORS = ['cyan', 'blue', 'violet', 'pink', 'orange', 'yellow'
 export type ViewColor = (typeof VIEW_COLORS)[number]
 export const STRENGTHS = ['soft', 'normal', 'strong'] as const
 export type Strength = (typeof STRENGTHS)[number]
-/** color: 프리셋 이름, 또는 직접 고른 색 '#rrggbb'(소문자) */
-export type View = { color: ViewColor | string; strength: Strength }
+/** color: 프리셋 이름, 또는 직접 고른 색 '#rrggbb'(소문자).
+ *  picked: 사용자가 색을 직접 골랐다 (견본을 누르거나 직접 고르기 창에서). 기본 색인 청록을 눌러 고른 것과 한 번도 고르지 않은 것을 가른다:
+ *  고르지 않았을 때만 패널 테마의 색을 쓴다 (viewCss). 0.27 까지 저장된 값에는 이 표시가 없어, 그때의 청록은 고르지 않은 것으로 본다 */
+export type View = { color: ViewColor | string; strength: Strength; picked?: true }
 export const DEFAULT_VIEW: View = { color: 'cyan', strength: 'normal' }
 
 /** 테마별 [배경에 섞는 색, 눈·이름 글자색]. 청록은 0.16 까지의 값, 나머지는 Open Color (밝게 7·9번, 어둡게 4·3번).
@@ -201,44 +212,31 @@ export const VIEW_BASE = {
   light: { '--chip': '#F1F3F5', '--chip-hover': '#E9ECEF', '--chip-fg': '#212529', '--muted': '#868E96', '--wait-fg': '#D9480F', '--done-fg': '#2B8A3E', '--work-fg': '#4263EB', '--stop-fg': '#C92A2A', '--pj-fg': '#495057', '--pv-fg': '#495057' },
   dark: { '--chip': '#2B2D35', '--chip-hover': '#34363F', '--chip-fg': '#F1F3F5', '--muted': '#ADB5BD', '--wait-fg': '#FFA94D', '--done-fg': '#8CE99A', '--work-fg': '#91A7FF', '--stop-fg': '#FFA8A8', '--pj-fg': '#DEE2E6', '--pv-fg': '#CED4DA' }
 } as const
-type Theme = keyof typeof VIEW_BASE
+/** Orca 의 밝게·어둡게 */
+export type Mode = keyof typeof VIEW_BASE
+/** 모드마다의 CSS 뿌리 선택자: Orca 는 어두운 모드에서 <html> 에 dark 를 단다 */
+export const MODE_ROOT: Record<Mode, string> = { light: 'html:not(.dark)', dark: 'html.dark' }
+/** 두 모드에 같은 모양의 규칙을 만들어 잇는다 (밝게 먼저). root: 그 모드의 뿌리 선택자 */
+export const perMode = (rule: (mode: Mode, root: string) => string): string => (Object.keys(MODE_ROOT) as Mode[]).map((mode) => rule(mode, MODE_ROOT[mode])).join('')
 /** 보고 있는 칩 안의 글자 변수 */
-const CHIP_TEXT = ['--chip-fg', '--muted', '--wait-fg', '--done-fg', '--work-fg', '--stop-fg', '--pj-fg', '--pv-fg'] as const
+export const CHIP_TEXT = ['--chip-fg', '--muted', '--wait-fg', '--done-fg', '--work-fg', '--stop-fg', '--pj-fg', '--pv-fg'] as const
 const NAME_CONTRAST = 4.5 // WCAG AA (작은 글자)
 const MARGIN = 0.05 // 브라우저가 섞은 색을 반올림해도 기준 아래로 내려가지 않게
 
-type Rgb = [number, number, number]
-const rgbOf = (hex: string): Rgb => [parseInt(hex.slice(1, 3), 16), parseInt(hex.slice(3, 5), 16), parseInt(hex.slice(5, 7), 16)]
-const hexOf = (c: Rgb): string => '#' + c.map((v) => v.toString(16).padStart(2, '0')).join('').toUpperCase()
-/** CSS color-mix(in srgb, a, b share) 와 같은 섞기 */
-const blend = (a: Rgb, b: Rgb, share: number): Rgb => [0, 1, 2].map((i) => Math.round(a[i] + (b[i] - a[i]) * share)) as Rgb
-const luminance = (c: Rgb): number => {
-  const [r, g, b] = c.map((v) => (v / 255 <= 0.04045 ? v / 255 / 12.92 : ((v / 255 + 0.055) / 1.055) ** 2.4))
-  return 0.2126 * r + 0.7152 * g + 0.0722 * b
-}
-const contrast = (a: Rgb, b: Rgb): number => (Math.max(luminance(a), luminance(b)) + 0.05) / (Math.min(luminance(a), luminance(b)) + 0.05)
+/** 패널 테마(themes.ts)가 보고 있는 곳의 색에 주는 것, 모드마다.
+ *  base: 테마가 바꾼 칩 배경·글자색 (대비를 이 색으로 계산한다). bg: 패널 바탕 (보고 있는 폴더의 이름이 그 위에 놓인다).
+ *  accent·mix: 테마의 [섞는 색, 글자색]과 진하기 '보통'의 섞는 양(%). 사용자가 색을 한 번도 고르지 않았을 때만 쓴다 */
+export type ViewLook = Record<Mode, { base?: Partial<Record<keyof (typeof VIEW_BASE)[Mode], string>>; bg?: string; accent?: readonly [string, string]; mix?: number }>
 
-/** 글자색을 되도록 덜 바꿔서 모든 배경에서 needs[i] 대비가 되게 한다.
- *  먼저 toward 쪽(밝은 테마는 검정, 어두운 테마는 흰색)으로 섞어 보고, 안 되면 반대쪽, 그래도 안 되면 대비가 가장 나은 끝 색 */
-function readable(fg: Rgb, bgs: readonly Rgb[], needs: readonly number[], toward: Rgb): Rgb {
-  const worst = (c: Rgb) => Math.min(...bgs.map((b, i) => contrast(c, b) - needs[i]))
-  const away: Rgb = toward[0] ? [0, 0, 0] : [255, 255, 255]
-  for (const end of [toward, away])
-    for (let step = 0; step <= 50; step++) {
-      const c = blend(fg, end, step / 50)
-      if (worst(c) >= 0) return c
-    }
-  return worst(toward) >= worst(away) ? toward : away
-}
-
-/** 한 테마의 규칙 두 개: 뿌리(--view…)와 보고 있는 칩 안의 글자색 */
-function themeRules(theme: Theme, accent: string, fg: string, pct: number): { root: string; chip: string } {
-  const base = VIEW_BASE[theme]
+/** 한 모드의 규칙 두 개: 뿌리(--view…)와 보고 있는 칩 안의 글자색 */
+function themeRules(theme: Mode, accent: string, fg: string, pct: number, look?: ViewLook[Mode]): { root: string; chip: string } {
+  const base = { ...VIEW_BASE[theme], ...look?.base }
   const toward: Rgb = theme === 'dark' ? [255, 255, 255] : [0, 0, 0]
   const plain = [rgbOf(base['--chip']), rgbOf(base['--chip-hover'])]
   const tint = plain.map((p) => blend(p, rgbOf(accent), pct / 100))
-  // 이름·눈: 물든 칩(보고 있는 탭)과 물들지 않은 칩(다른 탭 뒤) 모두에서 읽혀야 한다
-  const name = readable(rgbOf(fg), [...tint, ...plain], [0, 1, 2, 3].map(() => NAME_CONTRAST + MARGIN), toward)
+  // 이름·눈: 물든 칩(보고 있는 탭)과 물들지 않은 칩(다른 탭 뒤) 모두에서 읽혀야 한다. 테마의 바탕을 알면 그 위(폴더 이름)에서도
+  const under = [...tint, ...plain, ...(look?.bg ? [rgbOf(look.bg)] : [])]
+  const name = readable(rgbOf(fg), under, under.map(() => NAME_CONTRAST + MARGIN), toward)
   // 상태 글자: 물든 배경에서도 다른 칩에서만큼은 읽히게 (4.5 를 넘는 것은 4.5 까지만)
   const chip = CHIP_TEXT.map((k) => {
     const c = rgbOf(base[k])
@@ -254,19 +252,36 @@ export function parseView(v: unknown): View {
   const o = v as Record<string, unknown>
   const color = isViewColor(o.color) ? o.color : typeof o.color === 'string' && HEX.test(o.color) ? o.color.toLowerCase() : DEFAULT_VIEW.color
   const strength = STRENGTHS.find((x) => x === o.strength) ?? DEFAULT_VIEW.strength
-  return { color, strength }
+  return { color, strength, ...(o.picked === true ? { picked: true as const } : {}) }
 }
 
+/** 견본 줄의 '테마 색' 단추의 값 (색 이름이 아니다. 저장하지 않는다) */
+const THEME_SWATCH = 'theme'
+/** 사용자가 색을 골랐다 (견본, 직접 고르기 창): 그 색으로 바꾸고 골랐다는 표시를 남긴다. '테마 색'이면 고른 적이 없는 값으로 되돌린다 */
+export const pickColor = (view: View, color: unknown): View =>
+  parseView(color === THEME_SWATCH ? { strength: view.strength } : { ...view, color, picked: true })
+/** 색을 한 번도 고르지 않았는가: 이때만 테마의 색을 쓴다 */
+const untouched = (view: View): boolean => !view.picked && view.color === DEFAULT_VIEW.color
+/** 견본 줄에서 눌려 있을 단추. look: 지금 테마가 주는 것 (테마에 색이 따로 있고 고른 적이 없으면 '테마 색') */
+export const swatchOf = (view: View, look?: ViewLook): string => (look?.light.accent && untouched(view) ? THEME_SWATCH : view.color)
+
 /** 테마별 CSS 규칙. 패널이 본 스타일 뒤에 붙여 --view 변수들과 보고 있는 칩의 글자색을 덮는다 (테마를 바꾸면 CSS 가 바로 따른다).
- *  이름·눈 글자는 고른 색에서 시작해 대비가 모자라면 밝은 테마는 어둡게, 어두운 테마는 밝게 조금씩 옮긴다 (직접 고른 색도 같다) */
-export function viewCss(view: View): string {
+ *  이름·눈 글자는 고른 색에서 시작해 대비가 모자라면 밝은 테마는 어둡게, 어두운 테마는 밝게 조금씩 옮긴다 (직접 고른 색도 같다).
+ *  look: 패널 테마가 바꾼 칩 색과 그 테마의 강조색. 사용자가 색을 골랐으면(청록을 눌러 고른 것도) 그 색이 이기고,
+ *  한 번도 고르지 않았을 때만 테마의 색을 쓴다. 어느 쪽이든 글자 대비는 테마의 칩 색에서 계산한다 */
+export function viewCss(view: View, look?: ViewLook): string {
   const mix = VIEW_MIX[view.strength]
   const pal = isViewColor(view.color) ? VIEW_PALETTE[view.color] : null
   const own = !pal && HEX.test(view.color) ? view.color : null
-  const pair = (theme: Theme): readonly [string, string] => pal?.[theme] ?? (own ? [own, own] : VIEW_PALETTE.cyan[theme])
-  const l = themeRules('light', ...pair('light'), mix.light)
-  const d = themeRules('dark', ...pair('dark'), mix.dark)
-  return `html:not(.dark){${l.root}}html.dark{${d.root}}html:not(.dark) .chip.here:not(.behind){${l.chip}}html.dark .chip.here:not(.behind){${d.chip}}`
+  const rules = (mode: Mode) => {
+    const themed = untouched(view) ? look?.[mode] : undefined
+    const pair = themed?.accent ?? pal?.[mode] ?? (own ? [own, own] : VIEW_PALETTE.cyan[mode])
+    // 테마의 섞는 양은 '보통'일 때의 값이다. 다른 진하기는 기본 색에서의 비율대로 옮긴다
+    const pct = themed?.accent && themed.mix ? Math.round((themed.mix * mix[mode]) / VIEW_MIX.normal[mode]) : mix[mode]
+    return themeRules(mode, pair[0], pair[1], pct, look?.[mode])
+  }
+  const made = { light: rules('light'), dark: rules('dark') }
+  return perMode((mode, root) => `${root}{${made[mode].root}}`) + perMode((mode, root) => `${root} .chip.here:not(.behind){${made[mode].chip}}`)
 }
 
 /** 색 고르기 칸의 처음 값: 직접 고른 색이면 그 색, 아니면 프리셋의 밝은 테마 색 */
@@ -274,25 +289,28 @@ export function pickValue(view: View): string {
   return !isViewColor(view.color) && HEX.test(view.color) ? view.color : VIEW_PALETTE[isViewColor(view.color) ? view.color : 'cyan'].light[0].toLowerCase()
 }
 
-/** 설정 화면의 '보고 있는 워크스페이스 색' 부분: 여덟 색 + 직접 고르기, 진하기 세 단계, 미리보기 */
-export function viewSectionHtml(view: View, lang: Lang): string {
+/** 설정 화면의 '보고 있는 워크스페이스 색' 부분: 여덟 색 + 직접 고르기, 진하기 세 단계, 미리보기.
+ *  look: 지금 테마가 주는 것. 테마에 색이 따로 있으면 맨 앞에 그 색으로 되돌리는 '테마 색' 단추를 둔다 */
+export function viewSectionHtml(view: View, lang: Lang, look?: ViewLook): string {
   const m = t(lang)
   const own = !isViewColor(view.color)
+  const on = swatchOf(view, look)
+  const [l, d] = [look?.light.accent, look?.dark.accent]
+  const themed = l && d ? `<button type="button" class="th-view" data-view-color="${THEME_SWATCH}" style="--sw-l:${l[0]};--sw-d:${d[0]}" aria-pressed="${on === THEME_SWATCH}"><i></i>${esc(m.viewTheme)}</button>` : ''
   const swatches = VIEW_COLORS.map((c) => {
     const [l] = VIEW_PALETTE[c].light
     const [d] = VIEW_PALETTE[c].dark
     const name = esc(m.viewColor[c])
-    return `<button type="button" class="vsw" data-view-color="${c}" style="--sw-l:${l};--sw-d:${d}" aria-label="${name}" title="${name}" aria-pressed="${c === view.color}"></button>`
+    return `<button type="button" class="vsw" data-view-color="${c}" style="--sw-l:${l};--sw-d:${d}" aria-label="${name}" title="${name}" aria-pressed="${c === on}"></button>`
   }).join('')
   const pick = pickValue(view)
   const custom =
     `<label class="vsw-own${own ? ' on' : ''}" title="${esc(m.viewCustom)}">` +
     `<input type="color" id="viewPick" value="${esc(pick)}" aria-label="${esc(m.viewCustom)}"><span>${esc(m.viewCustom)}</span></label>`
-  const strengths = STRENGTHS.map((x) => `<button type="button" data-view-strength="${x}" aria-pressed="${x === view.strength}">${esc(m.strength[x])}</button>`).join('')
   return (
     `<section aria-labelledby="viewT"><h4 id="viewT">${esc(m.viewTitle)}</h4><p>${esc(m.viewHint)}</p>` +
-    `<div class="swatches">${swatches}${custom}</div>` +
-    `<div class="sizes" role="group" aria-label="${esc(m.strengthTitle)}">${strengths}</div>` +
+    `<div class="swatches">${themed}${swatches}${custom}</div>` +
+    choiceHtml('view-strength', STRENGTHS, view.strength, m.strength, m.strengthTitle) +
     `<div class="view-demo" aria-hidden="true"><span class="eye">${EYE}</span><b>${esc(m.viewDemo)}</b></div>` +
     `</section>`
   )
@@ -301,16 +319,16 @@ export function viewSectionHtml(view: View, lang: Lang): string {
 /** 설정 화면의 '내 캐릭터' 부분. 칸마다 지금 보이는 그림, 고르기, 넣은 그림이면 빼기.
  *  여섯 칸 다음에 '폴더 속 그림' 칸: 지금 폴더에 보이는 그림을 폴더에 담아 보여 준다 (넣지 않았으면 내 캐릭터나 담이).
  *  안내·오류 줄과 '담이로 되돌리기'는 일곱 칸이 함께 쓴다 */
-export function charSectionHtml(custom: CustomArt | null, lang: Lang): string {
+export function charSectionHtml(custom: CustomArt | null, lang: Lang, dams: Dams = PLAIN_DAMS): string {
   const m = t(lang)
-  const art = artOf(custom)
+  const art = artOf(custom, dams.chip)
   const buttons = (s: PictureSlot, label: string, own: boolean) =>
     `<button type="button" data-pick="${s}" aria-label="${esc(`${label}: ${m.choose}`)}">${esc(m.choose)}</button>` +
     (own ? `<button type="button" class="clr" data-clear="${s}" aria-label="${esc(`${label}: ${m.clear}`)}">${esc(m.clear)}</button>` : '')
   const slots = SLOTS.map((s) => {
     const label = s === 'all' ? m.charAll : m.state[s]
     const own = custom?.[s]
-    const pic = s === 'all' ? (own ? img(own) : DAM.working) : art[s]
+    const pic = s === 'all' ? (own ? img(own) : dams.chip.working) : art[s]
     return (
       `<div class="slot${own ? ' own' : ''}" data-slot="${s}">` +
       `<span class="pic">${pic}</span><span class="lbl">${esc(label)}</span>` +
@@ -321,7 +339,7 @@ export function charSectionHtml(custom: CustomArt | null, lang: Lang): string {
   const inFolder = isImageDataUrl(custom?.folder)
   const folder =
     `<div class="slot wide${inFolder ? ' own' : ''}" data-slot="${FOLDER_SLOT}">` +
-    folderHtml(folderArtOf(custom).working) +
+    folderHtml(folderArtOf(custom, dams.face).working) +
     `<b class="lbl">${esc(m.folderPic)}</b>` +
     `<span class="acts">${buttons(FOLDER_SLOT, m.folderPic, inFolder)}</span>` +
     `<small>${esc(m.folderPicHint)}</small>` +
@@ -385,15 +403,19 @@ export function stepKeep(days: number, delta: 1 | -1): number {
   return Math.max(0, Math.floor(days) + delta)
 }
 
+/** 설정 화면의 스위치 한 줄: 줄 전체가 스위치(role="switch") 버튼이다. 이름(줄 제목)과 설명(힌트)을 화면 낭독기가 따로 읽는다.
+ *  data: 누름을 알아보는 속성 (data-…="…"), id: 제목·설명 id 의 앞 글자 */
+export const switchHtml = (data: string, id: string, on: boolean, label: string, hint: string): string =>
+  `<button type="button" role="switch" class="opt" ${data} aria-checked="${on}" aria-labelledby="${id}L" aria-describedby="${id}H">` +
+  `<span class="tx"><b id="${id}L">${esc(label)}</b><small id="${id}H">${esc(hint)}</small></span><span class="sw" aria-hidden="true"></span></button>`
+
 /** 설정 화면의 '확인함'·'보관'·'알림' 부분. 스위치 줄은 줄 전체가 스위치(role="switch") 버튼이다.
  *  화면 낭독기용 연결: −/+ 는 지금 값(keepVal·keepUnit)을 설명으로 읽어, 누를 때마다 바뀐 값이 들린다.
  *  스위치는 이름(줄 제목)과 설명(힌트)을 따로 읽는다 */
 export function prefsSectionHtml(prefs: Prefs, lang: Lang): string {
   const m = t(lang)
   const n = prefs.keepDays
-  const toggle = (key: ToggleKey, label: string, hint: string) =>
-    `<button type="button" role="switch" class="opt" data-toggle="${key}" aria-checked="${prefs[key]}" aria-labelledby="${key}L" aria-describedby="${key}H">` +
-    `<span class="tx"><b id="${key}L">${esc(label)}</b><small id="${key}H">${esc(hint)}</small></span><span class="sw" aria-hidden="true"></span></button>`
+  const toggle = (key: ToggleKey, label: string, hint: string) => switchHtml(`data-toggle="${key}"`, key, prefs[key], label, hint)
   return (
     `<section aria-labelledby="seenT"><h4 id="seenT">${esc(m.seenTitle)}</h4>` +
     toggle('seenByViewing', m.seenByViewingLabel, m.seenByViewingHint) +
@@ -410,15 +432,20 @@ export function prefsSectionHtml(prefs: Prefs, lang: Lang): string {
   )
 }
 
-/** ⚙ 를 누르면 패널 전체가 되는 설정 화면: ← (목록으로)·제목 + 내 캐릭터(폴더 속 그림 포함) + 캐릭터 크기(미리보기) + 보고 있는 워크스페이스 색 + 목록 모양 + 순서 + 확인함 + 보관 + 알림.
- *  prefs 가 null 이면(워커에서 한 번도 못 읽음) 확인함·보관·알림은 그리지 않는다 */
-export function settingsHtml(custom: CustomArt | null, order: readonly Kind[], size: Size, view: View, prefs: Prefs | null, lang: Lang, layout: ListLayout = 'groups'): string {
+/** ⚙ 를 누르면 패널 전체가 되는 설정 화면: ← (목록으로)·제목 + 테마 + 내 캐릭터(폴더 속 그림 포함) + 캐릭터 크기(미리보기) + 보고 있는 워크스페이스 색 + 목록 모양 + 순서 + 확인함 + 보관 + 알림.
+ *  prefs 가 null 이면(워커에서 한 번도 못 읽음) 확인함·보관·알림은 그리지 않는다.
+ *  themed: 맨 위의 테마 칸(themes.ts 의 themeSectionHtml), 지금 테마의 담이, 지금 테마가 보고 있는 곳의 색에 주는 것 */
+export function settingsHtml(
+  custom: CustomArt | null, order: readonly Kind[], size: Size, view: View, prefs: Prefs | null, lang: Lang, layout: ListLayout = 'groups',
+  themed: { section: string; dams: Dams; view?: ViewLook } = { section: '', dams: PLAIN_DAMS }
+): string {
   const m = t(lang)
   return (
     `<div class="set-head"><button type="button" id="setClose" aria-label="${esc(m.back)}" title="${esc(m.back)}">←</button><b id="setT">${esc(m.settings)}</b></div>` +
-    charSectionHtml(custom, lang) +
-    sizeSectionHtml(size, custom, lang) +
-    viewSectionHtml(view, lang) +
+    themed.section +
+    charSectionHtml(custom, lang, themed.dams) +
+    sizeSectionHtml(size, custom, lang, themed.dams.chip) +
+    viewSectionHtml(view, lang, themed.view) +
     layoutSectionHtml(layout, lang) +
     orderSectionHtml(order, lang) +
     (prefs ? prefsSectionHtml(prefs, lang) : '')

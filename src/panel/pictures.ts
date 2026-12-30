@@ -1,11 +1,13 @@
-// 올린 그림을 저장할 크기로 줄인다 (canvas). 화면의 다른 곳은 건드리지 않는다
+// 올린 그림을 읽고 저장할 크기로 줄인다 (canvas). 화면의 다른 곳은 건드리지 않는다
 import { containSize, coverCrop, keepsGif, MAX_SAVE_CHARS, MOVING_PX, PICTURE_PX } from '../custom'
 import { gifDataUrl, isGif, movingWebp, parseGif, type Gif } from '../gif'
 
 const SIZE = PICTURE_PX
+/** 읽는 그림 파일의 크기 한도 */
+export const MAX_FILE_BYTES = 20 * 1024 * 1024
 
 /** 그 크기의 새 canvas 에 곱게 줄여 그린다 */
-function drawOn(width: number, height: number, draw: (ctx: CanvasRenderingContext2D) => void): HTMLCanvasElement {
+export function drawOn(width: number, height: number, draw: (ctx: CanvasRenderingContext2D) => void): HTMLCanvasElement {
   const canvas = document.createElement('canvas')
   canvas.width = width
   canvas.height = height
@@ -30,7 +32,7 @@ function wholeCanvas(pic: CanvasImageSource, w: number, h: number, px: number, s
   return drawOn(width, height, (ctx) => ctx.drawImage(pic, 0, 0, w, h, Math.round((width - size.w) / 2), Math.round((height - size.h) / 2), size.w, size.h))
 }
 
-function readDataUrl(file: File): Promise<string> {
+export function readDataUrl(file: File): Promise<string> {
   return new Promise((resolve, reject) => {
     const reader = new FileReader()
     reader.onerror = () => reject(new Error('read'))
@@ -39,7 +41,7 @@ function readDataUrl(file: File): Promise<string> {
   })
 }
 
-function openPicture(url: string): Promise<HTMLImageElement> {
+export function openPicture(url: string): Promise<HTMLImageElement> {
   return new Promise((resolve, reject) => {
     const pic = new Image()
     pic.onerror = () => reject(new Error('decode'))

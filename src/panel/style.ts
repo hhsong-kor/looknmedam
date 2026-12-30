@@ -344,4 +344,44 @@ html.dark #set .vsw { background:var(--sw-d); box-shadow:inset 0 0 0 1px rgba(25
 @media (prefers-reduced-motion: reduce) { .st-waiting, .st-working .st { animation:none; } .fo .fa, .fo .fr { transition:none; } }
 `
 
-export const STYLE = COLORS + LAYOUT
+// 테마 (0.28). 여기에는 테마가 쓰는 틀만 있다: 색·그림·크기는 src/themes.ts 의 자료에서 만든 CSS 가 따로 들어온다.
+// 기본 테마의 화면에는 아래 규칙이 가리키는 요소가 없다 (설정 화면의 테마 칸만 있다)
+const THEMED = `html { --plain-bg:var(--orca-background); } /* 테마가 바탕색을 덮어도 '기본' 미리보기는 Orca 의 바탕색으로 그린다 */
+/* 장식: 화면에 고정된 뒤쪽 층. 목록의 높이·스크롤·누르는 곳을 바꾸지 않는다 */
+#lt { position:fixed; inset:0; z-index:-1; overflow:hidden; pointer-events:none; }
+#lt > * { position:absolute; }
+.lt-top { top:0; right:0; background-repeat:no-repeat; background-size:100% 100%; }
+/* 아래 장식: 목록이 그 자리까지 내려오면 패널이 --dip 만큼 내리고, 반 넘게 가리면 숨긴다(.full). 설정 화면에서도 숨긴다 */
+.lt-bot { left:0; right:0; bottom:0; background-repeat:no-repeat; background-position:100% 100%; background-size:auto 100%; transform:translateY(var(--dip, 0px)); transition:transform .4s, opacity .3s; }
+#lt.full .lt-bot { opacity:0; } body.set-open .lt-bot { display:none; }
+/* 완료되면 날리는 조각: 오른쪽 위에서 왼쪽 아래로 한 번. 누르는 것을 가로막지 않는다 */
+.lt-fall { position:fixed; z-index:9; top:-20px; pointer-events:none; animation:ltFall var(--d) cubic-bezier(.3,.1,.6,1) var(--w) both; }
+.lt-fall img { display:block; width:14px; height:auto; animation:ltSpin 1.7s ease-in-out infinite alternate; }
+@keyframes ltFall { 0% { transform:translate(0, 0); opacity:0; } 8% { opacity:1; } 80% { opacity:1; } 100% { transform:translate(var(--x), var(--y)); opacity:0; } }
+@keyframes ltSpin { from { transform:rotate(-50deg) rotateY(0); } to { transform:rotate(130deg) rotateY(65deg); } }
+@media (prefers-reduced-motion: reduce) { .lt-fall { display:none; } .lt-bot { transition:none; } }
+/* 설정의 테마 칸: 미리보기 버튼을 세 칸 격자로. 미리보기는 그 테마의 바탕색(--sw-l·--sw-d) 위에 아래 장식(--im-l·--im-d)을 놓는다 */
+.th-row { display:grid; grid-template-columns:repeat(3, 1fr); gap:6px; margin-bottom:8px; }
+#set .th { box-sizing:border-box; min-width:0; padding:4px 4px 5px; border:1.5px solid var(--chip-border); border-radius:var(--r); background:var(--chip); color:var(--chip-fg); font-size:11.5px; font-weight:600; overflow-wrap:anywhere; }
+#set .th:hover { background:var(--chip-hover); } #set .th[aria-pressed="true"] { border-color:var(--chip-fg); }
+.th i { display:block; position:relative; height:44px; margin-bottom:4px; border-radius:var(--r-in); overflow:hidden; background:var(--sw-l, var(--plain-bg)) center/cover; box-shadow:inset 0 0 0 1px var(--chip-border); }
+html.dark .th i { background-color:var(--sw-d, var(--plain-bg)); }
+.th i u { position:absolute; left:7px; right:30%; height:7px; border-radius:var(--r-in); background:var(--idle); opacity:.4; }
+.th i u:nth-of-type(1) { top:10px; } .th i u:nth-of-type(2) { top:21px; right:14%; } .th i u:nth-of-type(3) { top:32px; right:42%; }
+.th i span { position:absolute; left:0; right:0; bottom:0; background:var(--im-l) 100% 100% / auto 100% no-repeat; }
+html.dark .th i span { background-image:var(--im-d); } .th i span.rep { background-repeat:repeat-x; }
+.th i em { position:absolute; inset:0; display:grid; place-items:center; font:400 20px/1 sans-serif; color:var(--muted); }
+/* 내 그림: 그림은 패널이 <html> 에 두는 --own-pic 으로 부른다 */
+.th i.own, .thumb.own { background-image:var(--own-pic); }
+#set .th-now { margin:0 0 4px; color:var(--chip-fg); }
+/* 보고 있는 곳의 색: 테마의 색으로 되돌리는 단추 (옆의 '직접 고르기'와 같은 모양) */
+#set .th-view { display:inline-flex; align-items:center; gap:4px; padding:1px 8px 1px 2px; background:var(--tab-hover); font-size:11px; color:var(--chip-fg); }
+#set .th-view[aria-pressed="true"] { outline:2px solid var(--chip-fg); outline-offset:1px; } #set .th-view:focus-visible { outline:2px solid var(--orca-ring, #4263EB); outline-offset:1px; }
+.th-view i { width:18px; height:18px; border-radius:50%; background:var(--sw-l); } html.dark .th-view i { background:var(--sw-d); }
+.ownbox { margin-top:8px; }
+.thumb { flex:none; width:34px; height:44px; border-radius:var(--r-in); background:var(--tab-hover) center/cover; }
+#set .ownbox h5 { margin:10px 0 0; font-size:11.5px; } #set .ownbox p { margin:6px 0 0; }
+#set .ownbox p.warn { color:var(--wait-fg); } #set .ownbox p.good { color:var(--done-fg); } #set .ownbox p.bad { color:var(--orca-destructive, #e03131); white-space:pre-line; }
+`
+
+export const STYLE = COLORS + LAYOUT + THEMED
