@@ -6,7 +6,7 @@
 // @ts-expect-error 플러그인 타입에는 Node 가 없지만 워커는 Node 에서 돈다
 import { spawn } from 'node:child_process'
 // @ts-expect-error 플러그인 타입에는 Node 가 없지만 워커는 Node 에서 돈다
-import { stat } from 'node:fs/promises'
+import { realpath, stat } from 'node:fs/promises'
 import { isAbsolutePath, type OpenFailure, type OpenResult } from './folders'
 
 /** 여는 프로그램 하나. anyExit: 0 이 아닌 코드로 끝나도 연 것으로 친다 (Windows 탐색기는 창을 열고도 1 로 끝난다) */
@@ -27,13 +27,14 @@ function explorerArg(path: string): string {
 }
 
 /** 그 플랫폼에서 폴더를 여는 명령. 모르는 플랫폼이거나 그 플랫폼의 절대 경로가 아니면 null (아무것도 실행하지 않는다).
- *  - macOS: /usr/bin/open. 꾸러미일 수 있는 폴더는 실행될 수 있으므로 열지 않고 Finder 에서 가리키기만 한다 (-R)
+ *  - macOS: /usr/bin/open. 꾸러미일 수 있는 폴더는 실행될 수 있으므로 열지 않고 Finder 에서 가리키기만 한다 (-R).
+ *    real 은 링크를 다 따라간 진짜 경로: 이름에 확장자가 없는 링크가 꾸러미를 가리킬 수 있으므로 진짜 이름으로도 본다
  *  - Windows: 탐색기. 인자를 Node 가 다시 감싸지 않게 그대로 넘긴다 (windowsVerbatimArguments)
  *  - Linux: xdg-open (배포판마다 있는 곳이 달라 PATH 에서 찾는다) */
-export function openCommand(platform: string, path: string, systemRoot = 'C:\\Windows'): OpenCommand | null {
+export function openCommand(platform: string, path: string, systemRoot = 'C:\\Windows', real = path): OpenCommand | null {
   if (!isAbsolutePath(path)) return null
   const options = { detached: true, stdio: 'ignore' }
-  if (platform === 'darwin') return path.startsWith('/') ? { file: '/usr/bin/open', args: maybePackage(path) ? ['-R', path] : [path], options, anyExit: false } : null
+  if (platform === 'darwin') return path.startsWith('/') ? { file: '/usr/bin/open', args: maybePackage(path) || maybePackage(real) ? ['-R', path] : [path], options, anyExit: false } : null
   if (platform === 'linux') return path.startsWith('/') ? { file: 'xdg-open', args: [path], options, anyExit: false } : null
   if (platform !== 'win32' || path.startsWith('/') || path.includes('"')) return null
   return { file: `${systemRoot.replace(/[\\/]+$/, '')}\\explorer.exe`, args: [explorerArg(path)], options: { ...options, windowsVerbatimArguments: true }, anyExit: true }
@@ -46,6 +47,8 @@ export type OpenerDeps = {
   systemRoot: () => string | undefined
   /** 그 경로가 폴더인가 (없거나 파일이면 false) */
   isDir: (path: string) => Promise<boolean>
+  /** 링크를 다 따라간 진짜 경로. macOS 에서 꾸러미인지 볼 때만 묻는다. 없거나 못 읽으면 받은 경로의 이름만 본다 */
+  realPath?: (path: string) => Promise<string>
   spawn: (file: string, args: string[], options: Record<string, unknown>) => ChildLike
   /** 폴더인지 확인하는 데 기다리는 상한 (끊긴 네트워크 폴더는 답이 오래 걸린다) */
   checkMs?: number
@@ -74,9 +77,14 @@ export function createOpener(deps: OpenerDeps): (path: string) => Promise<OpenRe
   const fail = (reason: OpenFailure): OpenResult => ({ ok: false, reason })
   return async (path) => {
     try {
-      const cmd = openCommand(deps.platform() ?? '', path, deps.systemRoot() || undefined)
+      const platform = deps.platform() ?? ''
+      const root = deps.systemRoot() || undefined
+      const wait = deps.checkMs ?? CHECK_MS
+      if (!openCommand(platform, path, root)) return fail('unsupported')
+      if (!(await within(deps.isDir(path), wait, false))) return fail('missing')
+      const real = platform === 'darwin' && deps.realPath ? await within(deps.realPath(path), wait, path) : path
+      const cmd = openCommand(platform, path, root, real)
       if (!cmd) return fail('unsupported')
-      if (!(await within(deps.isDir(path), deps.checkMs ?? CHECK_MS, false))) return fail('missing')
       return await new Promise<OpenResult>((done) => {
         const finish = (result: OpenResult) => {
           clearTimeout(alive)
@@ -107,5 +115,6 @@ export const openFolder = createOpener({
   platform: () => proc().platform,
   systemRoot: () => proc().env?.SystemRoot,
   isDir: async (path) => (await (stat as (p: string) => Promise<{ isDirectory(): boolean }>)(path)).isDirectory(),
+  realPath: (path) => (realpath as (p: string) => Promise<string>)(path),
   spawn: spawn as OpenerDeps['spawn']
 })

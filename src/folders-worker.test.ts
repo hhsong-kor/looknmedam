@@ -112,6 +112,9 @@ test('폴더 경로: 프로젝트 목록에 없는 프로젝트는 경로 없이
   assert.deepEqual(snap.folders, { 'w:w3': { path: '/Users/me/notes', open: true } }) // 프로젝트 폴더 줄은 이름만 보인다
   await worker.request('sessions.refresh')
   assert.equal(calls(broken, 'project.list'), 1) // 실패한 뒤 바로 다시 묻지 않는다
+  // 최근 오류에는 오류 종류만 남긴다 (Orca 의 문구에는 경로가 섞일 수 있다)
+  const failed = (await worker.request('report.diagnostics')).errors.map((e) => e.replace(/^\S+ /, '')).filter((e) => e.startsWith('project.list'))
+  assert.deepEqual(failed, ['project.list 실패: rate_limited'])
   await worker.deactivate()
 
   // 경로를 하나도 모르면 folders 를 싣지 않는다

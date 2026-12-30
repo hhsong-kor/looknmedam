@@ -52,12 +52,12 @@ const closing = (token: string) => `$w = (New-Object -ComObject Shell.Applicatio
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms))
 
 if (onCi && proc.platform === 'win32') {
-  test('Windows 탐색기: 빈칸·쉼표·한글이 든 폴더가 그 폴더로 열린다 (/ 로 적힌 경로도)', async () => {
+  test('Windows 탐색기: 빈칸·쉼표·한글·환경 변수처럼 보이는 글자(%TEMP%)가 든 폴더가 그 폴더로 열린다 (/ 로 적힌 경로도)', async () => {
     await withRoot(async (root) => {
       for (const [i, slashes] of [false, true].entries()) {
         const token = `lnm28x${proc.pid}x${i}`
-        // 쉼표 뒤에 표시를 둔다: 쉼표에서 경로가 잘리면 이 폴더가 열리지 않는다
-        const dir: string = join(root, `my 폴더, ${token}`)
+        // 쉼표 뒤에 표시를 둔다: 쉼표에서 경로가 잘리거나 %TEMP% 가 다른 경로로 바뀌면 이 폴더가 열리지 않는다
+        const dir: string = join(root, `my 폴더, %TEMP% ${token}`)
         mkdirSync(dir)
         try {
           assert.deepEqual(await openFolder(slashes ? dir.replace(/\\/g, '/') : dir), { ok: true })

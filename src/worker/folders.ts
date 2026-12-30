@@ -3,7 +3,7 @@
 import { folderPlaces, placeFrom, placeOfGroup, type FolderPlace, type OpenResult } from '../folders'
 import type { Row } from '../sessions'
 import { FILES } from './config'
-import type { Core, Workspace } from './core'
+import { errorCode, type Core, type Workspace } from './core'
 
 /** 프로젝트 목록을 다시 읽는 간격. 프로젝트의 자리는 거의 바뀌지 않는다. 처음 보는 프로젝트가 생기면 기다리지 않고 읽는다 */
 const PROJECTS_MS = 120_000
@@ -49,7 +49,7 @@ export function createFolders(core: Core) {
         else projects.delete(p.id)
       }
     } catch (e) {
-      logError(`project.list 실패: ${(e as Error).message}`)
+      logError(`project.list 실패: ${errorCode(e) ?? 'error'}`) // 오류 종류만: 문구에는 경로가 섞일 수 있다
       projectsAt = Date.now() - PROJECTS_MS + PROJECTS_RETRY_MS
     }
     unknown = new Set([...wanted].filter((id) => !projects.has(id)))

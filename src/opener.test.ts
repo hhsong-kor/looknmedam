@@ -43,7 +43,7 @@ test('여는 명령: Linux 는 xdg-open. 그 플랫폼의 절대 경로가 아�
 })
 
 /** 가짜 프로그램: 띄운 것을 적고, 테스트가 끝남·오류를 흉내 낸다 */
-function fake(platform: string, o: { dir?: boolean | Promise<boolean>; throws?: boolean } = {}) {
+function fake(platform: string, o: { dir?: boolean | Promise<boolean>; throws?: boolean; real?: (path: string) => Promise<string> } = {}) {
   const spawned: { file: string; args: string[]; options: Record<string, unknown> }[] = []
   const heard = new Map<string, (...args: unknown[]) => void>()
   const child: ChildLike & { unrefs: number } = {
@@ -61,6 +61,7 @@ function fake(platform: string, o: { dir?: boolean | Promise<boolean>; throws?: 
       checked.push(path)
       return o.dir ?? true
     },
+    ...(o.real ? { realPath: o.real } : {}),
     spawn: (file, args, options) => {
       if (o.throws) throw new Error('spawn EACCES')
       spawned.push({ file, args, options })
@@ -86,6 +87,28 @@ test('열기: 폴더인지 먼저 보고, 폴더가 아니거나 없으면 아�
   assert.deepEqual(await odd.open('/home/me'), { ok: false, reason: 'unsupported' })
   assert.deepEqual(await fake('darwin').open('shop'), { ok: false, reason: 'unsupported' })
   assert.deepEqual([odd.checked, odd.spawned], [[], []])
+})
+
+test('열기 (macOS): 이름에 확장자가 없는 링크가 꾸러미를 가리키면 열지 않고 가리키기만 한다. 진짜 경로를 못 읽으면 받은 이름으로 본다', async () => {
+  const args = async (path: string, real: (path: string) => Promise<string>, platform = 'darwin') => {
+    const f = fake(platform, { real })
+    const result = f.open(path)
+    for (let i = 0; i < 5 && !f.spawned.length; i++) await tick()
+    f.emit('exit', 0)
+    await result
+    return f.spawned[0]?.args
+  }
+  assert.deepEqual(await args('/Users/me/tool', async () => '/Applications/Tool.app'), ['-R', '/Users/me/tool'])
+  // 진짜 경로도 보통 폴더면 연다 (/tmp → /private/tmp 처럼 위쪽이 링크인 것은 상관없다)
+  assert.deepEqual(await args('/tmp/shop', async () => '/private/tmp/shop'), ['/tmp/shop'])
+  assert.deepEqual(await args('/Users/me/tool', () => Promise.reject(new Error('EACCES'))), ['/Users/me/tool'])
+  assert.deepEqual(await args('/Users/me/tool', () => new Promise<string>(() => {})), ['/Users/me/tool'])
+  // 다른 플랫폼에서는 묻지 않는다
+  let asked = 0
+  const count = async () => { asked++; return '/x.app' }
+  assert.deepEqual(await args('/home/me/tool', count, 'linux'), ['/home/me/tool'])
+  assert.deepEqual(await args('C:\\work\\tool', count, 'win32'), ['"C:\\work\\tool"'])
+  assert.equal(asked, 0)
 })
 
 test('열기: 띄운 프로그램이 0 으로 끝나면 연 것이고, 다른 코드나 오류면 실패다. 탐색기는 열고도 1 로 끝나므로 연 것으로 친다', async () => {

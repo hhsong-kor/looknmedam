@@ -4,6 +4,7 @@ import { DAM } from './characters'
 import { folderPlaces, isAbsolutePath, isLocalHost, placeFrom, placeOfGroup, type FolderPlace } from './folders'
 import { groupTarget, listEntries, type FolderTips } from './groups'
 import { MESSAGES, type Lang } from './i18n'
+import { panelSource } from './panel-source'
 import { STYLE } from './panel/style'
 import { countByCategory, DEFAULT_ORDER, sortRows, type Row } from './sessions'
 
@@ -109,4 +110,18 @@ test('패널 CSS: 키보드 초점이 온 폴더 줄은 풍선 도움말과 같�
   assert.match(rule('.gh.up[data-place]:focus-visible::after'), /top:auto; bottom:calc\(100% \+ 4px\)/)
   // 커서로는 띄우지 않는다 (기본 풍선 도움말과 겹친다): 자리가 있는 줄의 설명 규칙은 초점일 때 것뿐이다
   assert.ok(!/\.gh[^{}]*:hover::after/.test(STYLE))
+})
+
+test('패널: 여는 것은 ⌘/Ctrl 을 누른 채 한 클릭과 Enter 한 번뿐이다. 키보드의 Space 가 만든 click 은 전처럼 접고, 되풀이되는 Enter 는 다시 열지 않는다', () => {
+  const src: string = panelSource()
+  // 폴더 열기를 접기보다 먼저 보고, 열 수 있는 줄(data-place="open")에서만 연다
+  assert.ok(src.includes('if (charClick(t) || folderClick(ev) || foldClick(t)) return'))
+  assert.ok(src.includes(`closest?.<HTMLElement>('[data-fold][data-place="open"]')`))
+  assert.ok(src.includes('if (!ev.metaKey && !ev.ctrlKey) return false'))
+  assert.ok(src.includes("if (ev.type === 'click' && ev.detail === 0) return false"))
+  assert.ok(src.includes('if (!(ev as KeyboardEvent).repeat) void openFolder(head.dataset.fold as string)'))
+  // ⌘/Ctrl+Enter 는 버튼의 click(접기)으로 이어지지 않게 막는다
+  assert.match(src, /if \(ev\.key === 'Enter' && folderClick\(ev\)\) \{\s*ev\.preventDefault\(\)/)
+  // 패널은 묶음 key 만 보낸다 (경로를 보내지 않는다)
+  assert.ok(src.includes("orca.plugin.request('folder.open', { key })"))
 })

@@ -108,11 +108,14 @@ async function openFolder(key: string): Promise<void> {
 }
 
 /** ⌘(Windows·Linux 는 Ctrl)을 누른 채 폴더 줄을 누르거나 Enter 를 치면 접지 않고 그 폴더를 연다. 처리했으면 true.
- *  열 수 있는 폴더 줄(data-place="open")이 아니면 false 다: 평소처럼 접고 편다 */
+ *  열 수 있는 폴더 줄(data-place="open")이 아니면 false 다: 평소처럼 접고 편다.
+ *  - 키보드의 Space 가 만든 click(detail 0)도 false: 여는 키는 Enter 하나이고, Ctrl+Space 는 전처럼 접고 편다
+ *  - 누르고 있어 되풀이되는 Enter 는 처리한 것으로 치되(접지 않는다) 다시 열지는 않는다: 창이 여러 개 뜨지 않는다 */
 export function folderClick(ev: MouseEvent | KeyboardEvent): boolean {
   if (!ev.metaKey && !ev.ctrlKey) return false
+  if (ev.type === 'click' && ev.detail === 0) return false
   const head = (ev.target as HTMLElement).closest?.<HTMLElement>('[data-fold][data-place="open"]')
   if (!head) return false
-  void openFolder(head.dataset.fold as string)
+  if (!(ev as KeyboardEvent).repeat) void openFolder(head.dataset.fold as string)
   return true
 }
