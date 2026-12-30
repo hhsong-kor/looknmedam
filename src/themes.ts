@@ -84,7 +84,7 @@ export const THEMES: readonly Theme[] = [
     },
     top: { file: 'hearth-top.webp', w: 101, h: 36 },
     bottom: { file: 'hearth-bottom.webp', h: 76, right: 8 },
-    piece: { file: 'hearth-petal.webp', name: names('sparks', '불빛', '火星', '火の粉') }
+    piece: { file: 'hearth-petal.webp', name: names('sparks', '불빛', '火花', '火の粉') }
   },
   {
     id: 'dot', name: names('Pixel', '도트', '像素', 'ドット'), pixel: true,

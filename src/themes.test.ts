@@ -45,6 +45,9 @@ test('테마 목록: 버튼은 기본·벚꽃·첫눈·니트·난로·도트·�
     for (const file of [th.top.file, th.top.dark, th.bottom.file, th.bottom.dark, th.piece.file]) if (file) assert.ok(fileExists(file), `${th.id}: ${file} 없음`)
     assert.ok(th.top.w > 0 && th.top.h > 0 && th.bottom.h > 0)
   }
+  // 날리는 조각의 이름 (난로의 중국어는 '화성'으로도 읽히는 火星 이 아니라 불꽃 火花)
+  assert.deepEqual(THEMES.map((th) => th.piece.name.zh), ['花瓣', '雪花', '雪花', '火花', '星星'])
+  assert.deepEqual(THEMES.map((th) => th.piece.name.ko), ['꽃잎', '눈송이', '눈송이', '불빛', '별'])
   // 계절 테마는 벚꽃(봄)과 겨울 셋. 도트는 계절이 없다
   assert.deepEqual(THEMES.filter((th) => th.season).map((th) => [th.id, th.season]), [['sakura', 'spring'], ['snow', 'winter'], ['knit', 'winter'], ['hearth', 'winter']])
 })
