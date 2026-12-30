@@ -1,7 +1,8 @@
 // 내 그림 테마의 그림: 읽기, 넣기(줄여서 나눠 저장), 빼기, 진행·오류 안내.
 // 그림은 이 컴퓨터의 플러그인 저장소와 이 창의 localStorage 에만 둔다 (워커·문제 신고로 보내지 않는다)
 import {
-  edgeColor, hueOf, isMoving, MAX_BACKDROP_CHARS, OWN_WIDTH, parseLocalBackdrop, pictureKind, readBackdrop, removeBackdrop, saveBackdrop, shrinkTries, type Backdrop
+  backdropId, edgeColor, hueOf, inTurn, isMoving, MAX_BACKDROP_CHARS, OWN_WIDTH, parseLocalBackdrop, pictureKind, readBackdrop, removeBackdrop, saveBackdrop, shrinkTries, tidyBackdrop,
+  type Backdrop
 } from '../backdrop'
 import type { Note } from '../custom'
 import { fileSizeText } from '../gif'
@@ -31,8 +32,13 @@ function useBackdrop(v: unknown): void {
 }
 
 /** 저장소에서 다시 읽는다. 조각이 빠졌거나 길이가 맞지 않으면 그림이 없는 것으로 친다 (깨진 그림을 보이지 않는다).
- *  저장소를 읽지 못했으면 보이던 그림을 그대로 둔다 (latestRead) */
-const reads = latestRead(() => readBackdrop(orca.storage), useBackdrop)
+ *  저장소를 읽지 못했으면 보이던 그림을 그대로 둔다 (latestRead).
+ *  읽은 김에 주인 없는 조각을 치운다 (겹친 저장이나 쓰다 만 저장이 남긴 것). 그 일은 기다리지 않는다 */
+const reads = latestRead(async () => {
+  const pic = await readBackdrop(orca.storage)
+  void tidyBackdrop(orca.storage)
+  return pic
+}, useBackdrop)
 export const loadBackdrop = (): Promise<void> => reads.run()
 
 /** 내 그림 칸에 지금 알릴 말. busy 는 진행 중이라는 안내, 아니면 오류 */
@@ -48,6 +54,8 @@ export function forgetOwnError(): void {
 
 /** 여러 번 고르면 나중에 시킨 것만 남긴다 (넣기와 빼기를 함께 센다) */
 let job = 0
+/** 저장소에 쓰는 일(넣기·빼기)은 차례로 한다: 앞서 시킨 것이 끝난 뒤에 다음 것이 쓴다 (겹쳐 쓰면 서로의 조각을 건드린다) */
+const turn = inTurn()
 /** 색을 뽑을 때 보는 작은 그림의 가로(px) */
 const SAMPLE_PX = 48
 
@@ -99,24 +107,29 @@ export async function putBackdrop(file: File | undefined): Promise<Backdrop | nu
     return fail(m.ownError)
   }
   if (mine !== job) return null
-  const id = `${Date.now().toString(36)}${Math.random().toString(36).slice(2, 8)}`
-  if (!(await saveBackdrop(orca.storage, made, id))) return fail(m.charSaveError(size))
+  const pic = made
+  // 차례를 기다리는 사이에 또 시켰으면 이 그림은 쓰지 않는다 (나중에 시킨 것이 쓴다)
+  const saved = await turn(async () => mine === job && (await saveBackdrop(orca.storage, pic, backdropId())))
   if (mine !== job) return null
+  if (!saved) return fail(m.charSaveError(size))
   ownNote = null
-  reads.drop() // 읽는 중이던 것은 이 그림보다 옛것이다
-  useBackdrop(made)
-  return made
+  useBackdrop(pic)
+  // 저장소에 지금 있는 것으로 맞춘다: 쓰는 사이에 다른 패널이 넣거나 뺐으면 목록을 마지막에 바꾼 쪽이 남아 있다
+  await loadBackdrop()
+  return pic
 }
 
 /** 그림을 뺀다. 뺐으면 true */
 export async function clearBackdrop(): Promise<boolean> {
   const mine = ++job
   note(null)
-  if (!(await removeBackdrop(orca.storage))) {
-    if (mine === job) note(m.charClearError)
+  const gone = await turn(async () => mine === job && (await removeBackdrop(orca.storage)))
+  if (mine !== job) return false // 그사이 또 시켰다: 나중에 시킨 것이 정한다
+  if (!gone) {
+    note(m.charClearError)
     return false
   }
-  reads.drop()
   useBackdrop(null)
+  await loadBackdrop() // 넣을 때와 같다: 저장소에 지금 있는 것으로 맞춘다
   return true
 }

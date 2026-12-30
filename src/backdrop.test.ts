@@ -1,8 +1,8 @@
 // 내 그림 테마 (순수 함수): 나눠 저장, 그림 검사, 안내, 색 뽑기, CSS
 import { assert, test } from 'orca/testing'
 import {
-  adviceOf, BACKDROP_KEY, edgeColor, hueOf, isBackdropKey, isMoving, MAX_BACKDROP_CHARS, MAX_PARTS, OWN_WIDTH, ownCss, ownView, parseBackdrop, parseLocalBackdrop, partKey, pictureKind,
-  readBackdrop, removeBackdrop, saveBackdrop, shrinkTries, splitParts, tileFits, type Backdrop, type Store
+  adviceOf, BACKDROP_KEY, backdropId, edgeColor, hueOf, inTurn, isBackdropKey, isMoving, MAX_BACKDROP_CHARS, MAX_PARTS, OWN_WIDTH, ownCss, ownView, parseBackdrop, parseLocalBackdrop, partKey, pictureKind,
+  readBackdrop, removeBackdrop, saveBackdrop, shrinkTries, splitParts, tidyBackdrop, tileFits, WRITING_MS, type Backdrop, type Store
 } from './backdrop'
 import { contrast, rgbOf } from './color'
 import { MAX_SAVE_CHARS } from './custom'
@@ -152,6 +152,206 @@ test('읽기: 저장소를 못 읽으면 그림 없음이 아니라 실패다 (�
   await saveBackdrop(store, picture(130_000), 'a1')
   broken = true
   await assert.rejects(readBackdrop(store))
+})
+
+// ── 겹친 저장 ──────────────────────────────────────────────
+
+/** 테스트의 '지금'(ms)과 그때 시작한 저장의 이름들 */
+const T0 = 1_800_000_000_000
+const [OLD, AAA, BBB, CCC] = [0.1, 0.2, 0.3, 0.4].map((n) => backdropId(T0, n))
+/** 기다리지 않고 바로 답하는 읽기 (끝난 뒤의 저장소를 본다) */
+const plain = (data: Map<string, unknown>): Pick<Store, 'get'> => ({ get: async (key) => data.get(key) ?? null })
+/** 목록과 그 그림의 조각 키들 (정리가 끝난 저장소에 있어야 하는 전부) */
+const keysOf = (id: string, parts: number): string[] => [BACKDROP_KEY, ...Array.from({ length: parts }, (_, i) => partKey(id, i))].sort()
+
+/** 요청마다 시간이 걸리는 저장소 (여러 패널이 같은 저장소를 쓴다). 시계는 가짜다: run 이 가장 이른 요청부터 하나씩 끝낸다.
+ *  cost: 요청 하나가 걸리는 시간(ms). landed: 목록이 바뀐 차례 (쓴 그림의 id, 지웠으면 null).
+ *  요청이 하나 끝날 때마다 목록이 가리키는 조각이 다 있는지 본다 (broken 에 적는다) */
+function slowStore(cost: () => number = () => 2) {
+  const data = new Map<string, unknown>()
+  const landed: (string | null)[] = []
+  const broken: string[] = []
+  let clock = 0
+  let asked = 0
+  const due: { at: number; order: number; done: () => void }[] = []
+  const wait = (ms: number) => new Promise<void>((done) => due.push({ at: clock + ms, order: asked++, done }))
+  const request = async <T>(work: () => T): Promise<T> => {
+    await wait(cost())
+    const got = work()
+    const list = parseBackdrop(data.get(BACKDROP_KEY))
+    if (list && !keysOf(list.id, list.parts).every((key) => data.has(key))) broken.push(`${clock}ms: ${list.id} 의 조각이 없다`)
+    return got
+  }
+  const store: Store = {
+    get: (key) => request(() => data.get(key) ?? null),
+    set: (key, value) => request(() => {
+      data.set(key, value)
+      if (key === BACKDROP_KEY) landed.push((value as { id: string }).id)
+    }),
+    delete: (key) => request(() => {
+      data.delete(key)
+      if (key === BACKDROP_KEY) landed.push(null)
+    }),
+    keys: () => request(() => [...data.keys()])
+  }
+  /** 이어지는 일(약속)이 다 돌 때까지 넘긴다 */
+  const settle = () => new Promise<void>((done) => ((globalThis as { setImmediate?: (run: () => void) => void }).setImmediate ?? setTimeout)(done))
+  /** 기다리는 요청이 없을 때까지 시간을 보낸 뒤 그 일의 결과를 준다 */
+  const run = async <T>(work: Promise<T>): Promise<T> => {
+    for (await settle(); due.length; await settle()) {
+      due.sort((a, b) => a.at - b.at || a.order - b.order)
+      const next = due.shift() as (typeof due)[number]
+      clock = next.at
+      next.done()
+    }
+    return work
+  }
+  /** ms 뒤에 시작한다 */
+  const later = <T>(ms: number, work: () => Promise<T>): Promise<T> => wait(ms).then(work)
+  return { store, data, landed, broken, run, later }
+}
+
+test('겹친 저장 (가): 두 패널이 7ms 차이로 넣으면 나중에 끝난 그림이 온전히 남고, 앞 그림과 먼저 끝난 그림의 조각은 남지 않는다', async () => {
+  const s = slowStore()
+  const [a, b] = [picture(200_000, 'A'), picture(200_000, 'B')]
+  await s.run(saveBackdrop(s.store, picture(70_000, 'O'), OLD, T0))
+  const done = await s.run(Promise.all([saveBackdrop(s.store, a, AAA, T0), s.later(7, () => saveBackdrop(s.store, b, BBB, T0))]))
+  assert.deepEqual(done, [true, true])
+  assert.deepEqual(s.landed, [OLD, AAA, BBB])
+  assert.deepEqual(await readBackdrop(plain(s.data)), b)
+  assert.deepEqual([...s.data.keys()].sort(), keysOf(BBB, 4))
+  assert.deepEqual(s.broken, [])
+})
+
+test('겹친 저장 (나): 넣는 중에 다른 패널이 빼면, 목록을 나중에 바꾼 쪽대로 남는다 (넣은 그림이 온전하거나, 아무 조각도 없거나)', async () => {
+  // 빼기가 5ms 뒤에 시작: 목록을 지운 것이 먼저고 새 목록이 나중이다 → 새 그림이 온전히 남는다
+  const first = slowStore()
+  const a = picture(200_000, 'A')
+  await first.run(saveBackdrop(first.store, picture(70_000, 'O'), OLD, T0))
+  assert.deepEqual(await first.run(Promise.all([saveBackdrop(first.store, a, AAA, T0), first.later(5, () => removeBackdrop(first.store, T0))])), [true, true])
+  assert.deepEqual(first.landed, [OLD, null, AAA])
+  assert.deepEqual(await readBackdrop(plain(first.data)), a)
+  assert.deepEqual([...first.data.keys()].sort(), keysOf(AAA, 4))
+  assert.deepEqual(first.broken, [])
+  // 빼기가 9ms 뒤에 시작: 새 목록이 먼저고 지운 것이 나중이다 → 그림이 없고 조각도 남지 않는다
+  const second = slowStore()
+  await second.run(saveBackdrop(second.store, picture(70_000, 'O'), OLD, T0))
+  assert.deepEqual(await second.run(Promise.all([saveBackdrop(second.store, a, AAA, T0), second.later(9, () => removeBackdrop(second.store, T0))])), [true, true])
+  assert.deepEqual(second.landed, [OLD, AAA, null])
+  assert.equal(await readBackdrop(plain(second.data)), null)
+  assert.deepEqual([...second.data.keys()], [])
+  assert.deepEqual(second.broken, [])
+})
+
+test('겹친 저장: 넣기·빼기 셋이 어떤 차례로 겹쳐도 목록을 마지막에 바꾼 쪽이 온전히 남고, 목록이 가리키는 조각은 한 번도 지워지지 않으며, 다음 정리 뒤에는 남는 조각이 없다', async () => {
+  // 정해진 씨앗의 난수: 요청마다 걸리는 시간(1~4ms)과 시작하는 때(0~24ms)를 바꿔 가며 400가지로 겹친다
+  let seed = 20261230
+  const random = () => {
+    seed = (seed + 0x6d2b79f5) | 0
+    let t = Math.imul(seed ^ (seed >>> 15), 1 | seed)
+    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296
+  }
+  const ids = [AAA, BBB, CCC]
+  let leftAtOnce = 0
+  for (let round = 0; round < 400; round++) {
+    const s = slowStore(() => 1 + Math.floor(random() * 4))
+    await s.run(saveBackdrop(s.store, picture(70_000, 'O'), OLD, T0))
+    const pics = new Map<string, Backdrop>([[OLD, picture(70_000, 'O')]])
+    const jobs = ids.map((id, i) => {
+      const at = Math.floor(random() * 25)
+      if (random() < 0.3) return s.later(at, () => removeBackdrop(s.store, T0))
+      pics.set(id, picture(61_000 + Math.floor(random() * 3) * 60_000, 'ABC'[i]))
+      return s.later(at, () => saveBackdrop(s.store, pics.get(id) as Backdrop, id, T0))
+    })
+    const what = `${round}번째 (${s.landed.join(' → ')})`
+    assert.deepEqual(await s.run(Promise.all(jobs)), [true, true, true], what)
+    assert.deepEqual(s.broken, [], what)
+    const last = s.landed.at(-1) ?? null
+    assert.deepEqual(await readBackdrop(plain(s.data)), last ? pics.get(last) : null, what)
+    const wanted = last ? keysOf(last, splitParts((pics.get(last) as Backdrop).url).length) : []
+    if (String([...s.data.keys()].sort()) !== String(wanted)) leftAtOnce++
+    // 바로 지우지 못한 조각(다른 패널이 쓰는 중일 수 있던 것)은 그 시간이 지난 뒤의 읽기·저장에서 치운다
+    await s.run(tidyBackdrop(s.store, T0 + WRITING_MS))
+    assert.deepEqual([...s.data.keys()].sort(), wanted, what)
+    assert.deepEqual(s.broken, [], what)
+  }
+  // 거의 모든 겹침은 그 자리에서 다 치운다 (목록을 쓰는 요청끼리 엇갈린 드문 경우만 다음 정리로 미룬다)
+  assert.ok(leftAtOnce < 40, `바로 치우지 못한 것: ${leftAtOnce}/400`)
+})
+
+test('한 패널 안의 넣기·빼기는 차례로 한다: 한꺼번에 시켜도 앞의 것이 끝난 뒤에 다음 것이 시작하고, 앞의 것이 실패해도 이어 간다', async () => {
+  const s = slowStore()
+  const turn = inTurn()
+  const [a, b] = [picture(200_000, 'A'), picture(130_000, 'B')]
+  const order: string[] = []
+  const job = <T>(name: string, work: () => Promise<T>) => turn(async () => {
+    order.push(`${name} 시작`)
+    try {
+      return await work()
+    } finally {
+      order.push(`${name} 끝`)
+    }
+  })
+  const all = Promise.allSettled([
+    job('넣기 A', () => saveBackdrop(s.store, a, AAA, T0)),
+    job('빼기', () => removeBackdrop(s.store, T0)),
+    job('실패', async () => { throw new Error('fail') }),
+    job('넣기 B', () => saveBackdrop(s.store, b, BBB, T0))
+  ])
+  assert.deepEqual((await s.run(all)).map((r) => (r.status === 'fulfilled' ? r.value : 'rejected')), [true, true, 'rejected', true])
+  assert.deepEqual(order, ['넣기 A 시작', '넣기 A 끝', '빼기 시작', '빼기 끝', '실패 시작', '실패 끝', '넣기 B 시작', '넣기 B 끝'])
+  assert.deepEqual(s.landed, [AAA, null, BBB])
+  assert.deepEqual(await readBackdrop(plain(s.data)), b)
+  assert.deepEqual([...s.data.keys()].sort(), keysOf(BBB, 3))
+})
+
+test('정리: 목록이 가리키는 조각과 다른 패널이 쓰는 중일 수 있는 조각은 두고, 그 시간이 지난 주인 없는 조각만 지운다', async () => {
+  const { store, data } = fakeStore()
+  const pic = picture(70_000)
+  await saveBackdrop(store, pic, AAA, T0)
+  data.set(partKey(BBB, 0), 'x') // 다른 패널이 방금 쓰기 시작한 조각
+  data.set('character.all', 'keep')
+  // 읽을 때의 정리, 다른 그림 넣기, 빼기 어느 것도 쓰는 중인 조각을 지우지 않는다
+  await tidyBackdrop(store, T0 + WRITING_MS - 1)
+  assert.deepEqual([...data.keys()].sort(), [...keysOf(AAA, 2), partKey(BBB, 0), 'character.all'].sort())
+  await saveBackdrop(store, pic, CCC, T0 + 1000)
+  assert.deepEqual([...data.keys()].sort(), [...keysOf(CCC, 2), partKey(BBB, 0), 'character.all'].sort())
+  await removeBackdrop(store, T0 + 2000)
+  assert.deepEqual([...data.keys()].sort(), [partKey(BBB, 0), 'character.all'].sort())
+  // 그 저장이 끝나 목록이 가리키게 되면, 아무리 오래돼도 지우지 않는다
+  await saveBackdrop(store, pic, BBB, T0)
+  await tidyBackdrop(store, T0 + 365 * 24 * 3_600_000)
+  assert.deepEqual(await readBackdrop(store), pic)
+  // 쓰다 만 채 버려진 조각은 시간이 지나면 지운다. 시계가 뒤로 가서 앞날에 시작한 것으로 보이는 조각도 같다
+  data.set(partKey(AAA, 0), 'x')
+  data.set(partKey(backdropId(T0 + 3 * WRITING_MS, 0.5), 0), 'x')
+  await tidyBackdrop(store, T0 + WRITING_MS - 1)
+  assert.deepEqual([...data.keys()].sort(), [...keysOf(BBB, 2), partKey(AAA, 0), 'character.all'].sort())
+  await tidyBackdrop(store, T0 + WRITING_MS)
+  assert.deepEqual([...data.keys()].sort(), [...keysOf(BBB, 2), 'character.all'].sort())
+})
+
+test('정리: 목록을 읽지 못하면 무엇이 쓰이는 중인지 몰라, 갈아 끼운 앞 그림의 조각만 지운다', async () => {
+  let reads = 0
+  // 넣기는 목록을 두 번 읽는다 (갈아 끼울 그림, 정리할 때). 둘째 읽기부터 실패한다
+  const { store, data } = fakeStore((op, key) => op === 'get' && key === BACKDROP_KEY && ++reads > 3)
+  await saveBackdrop(store, picture(70_000, 'O'), OLD, T0)
+  data.set(partKey('lost', 0), 'x')
+  const pic = picture(61_000)
+  assert.equal(await saveBackdrop(store, pic, AAA, T0), true)
+  assert.deepEqual([...data.keys()].sort(), [...keysOf(AAA, 2), partKey('lost', 0)].sort())
+  await tidyBackdrop(store, T0 + WRITING_MS)
+  assert.deepEqual([...data.keys()].sort(), [...keysOf(AAA, 2), partKey('lost', 0)].sort())
+})
+
+test('저장의 이름: 시작한 때가 앞 아홉 자에 들어가고, 목록의 id 로 받는 모양이다', () => {
+  assert.equal(backdropId(T0, 0.2).slice(0, 9), T0.toString(36).padStart(9, '0'))
+  assert.notEqual(backdropId(T0, 0.2), backdropId(T0, 0.3))
+  for (const id of [backdropId(), backdropId(0, 0), backdropId(T0, 0.999999), backdropId(8.64e15, 0.5)]) {
+    assert.match(id, /^[a-z0-9]{10,24}$/)
+    assert.equal(parseBackdrop({ id, parts: 1, chars: 100, w: 10, h: 10, sw: 10 })?.id, id)
+  }
 })
 
 test('목록 검사: CSS 와 화면에 들어가는 값이라 모양이 맞는 것만 받는다', () => {

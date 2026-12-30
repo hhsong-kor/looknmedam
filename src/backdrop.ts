@@ -1,6 +1,7 @@
 // 내 그림 테마 (0.28): 사용자가 넣은 그림 한 장을 패널 배경으로 쓴다 (순수 함수, DOM 을 쓰지 않아 Node 테스트가 된다).
 // 그림은 패널이 WebP data URL 로 줄여 플러그인 저장소(storage:own)에 둔다. 요청 하나가 64KiB 까지라 (custom.ts 의 MAX_SAVE_CHARS)
-// 여러 키에 나눠 쓴다: 목록(backdrop) 하나와 조각(backdrop.<id>.<번호>)들. 밖으로 보내지 않는다 (문제 신고 주소에도 넣지 않는다)
+// 여러 키에 나눠 쓴다: 목록(backdrop) 하나와 조각(backdrop.<id>.<번호>)들. 밖으로 보내지 않는다 (문제 신고 주소에도 넣지 않는다).
+// 저장소에는 잠금이 없고 여러 패널이 함께 쓴다 → 조각은 주인을 아는 것만 지운다 (sweepParts)
 import { hexOf, hslHex, readable, rgbOf, type Rgb } from './color'
 import { MAX_SAVE_CHARS, perMode, type ViewLook } from './custom'
 
@@ -96,44 +97,82 @@ export async function readBackdrop(store: Pick<Store, 'get'>): Promise<Backdrop 
 
 const quiet = (work: Promise<unknown>): Promise<unknown> => work.catch(() => {})
 
-/** keep 에 없는 조각을 모두 지운다 (앞서 넣은 그림, 쓰다 만 것). 키 목록을 못 읽으면 before(앞서 넣은 그림)의 조각만이라도 지운다.
- *  지우지 못한 조각은 넘어간다: 목록이 가리키지 않아 화면에는 보이지 않는다 */
-async function sweepParts(store: Store, before: Listing | null, keep: readonly string[] = []): Promise<void> {
-  const all = await store.keys().catch(() => (before ? partKeys(before) : []))
-  await Promise.all(all.filter((key) => key.startsWith(`${BACKDROP_KEY}.`) && !keep.includes(key)).map((key) => quiet(store.delete(key))))
+/** 저장 하나의 이름. 앞 아홉 자는 시작한 때(ms, 36진수)라, 조각의 키만 보고도 언제 쓰기 시작한 것인지 안다 */
+const STAMP = 9
+export const backdropId = (now: number = Date.now(), random: number = Math.random()): string =>
+  Math.floor(now).toString(36).padStart(STAMP, '0').slice(-STAMP) + Math.floor(random * 36 ** 6).toString(36)
+/** 이 시간(ms) 안에 시작한 저장은 다른 패널이 아직 쓰는 중일 수 있다 (조각 넷과 목록, 요청 다섯이면 끝나는 일이라 넉넉하다) */
+export const WRITING_MS = 10 * 60_000
+/** 그 이름의 저장이 아직 쓰는 중일 수 있는가. 때를 읽을 수 없는 이름이나 앞날의 때(시계를 뒤로 돌렸다)는 아니다 */
+const writing = (id: string, now: number): boolean => Math.abs(now - parseInt(id.slice(0, STAMP), 36)) < WRITING_MS
+
+/** 목록이 가리키지 않는 조각을 지운다. 저장소에 잠금이 없어, 주인을 아는 조각만 지운다:
+ *  - replaced: 방금 갈아 끼우거나 뺀 그림. 목록이 다시 가리킬 일이 없다
+ *  - mine: 방금 다 쓴 내 그림. 지우기 직전에 다시 읽은 목록이 다른 것을 가리키면(그사이 다른 패널이 넣거나 뺐다) 주인 없는 조각이다
+ *  - 그 밖의 조각: 시작한 지 WRITING_MS 가 지난 것만 (쓰다 만 것, 겹친 저장에서 진 쪽). 그 안의 것은 다른 패널이 쓰는 중일 수 있어 둔다
+ *  목록을 읽지 못하면 무엇이 보이는 그림인지 모른다 → replaced 만 지운다. 키 목록을 못 읽으면 아는 조각(mine·replaced)만 본다.
+ *  지우지 못한 조각은 넘어간다: 목록이 가리키지 않아 화면에 보이지 않고, 다음 저장·읽기의 정리에서 다시 지운다 */
+async function sweepParts(store: Store, now: number, mine: Listing | null = null, replaced: Listing | null = null): Promise<void> {
+  const shown = await store.get(BACKDROP_KEY).then((v) => ({ id: parseBackdrop(v)?.id }), () => null)
+  const keep = shown ? shown.id : mine?.id
+  const over = [replaced?.id, ...(shown ? [mine?.id] : [])]
+  const known = [mine, replaced].flatMap((list) => (list ? partKeys(list) : []))
+  const all = await store.keys().catch(() => known)
+  const gone = all.filter((key) => {
+    const [head, id] = key.split('.')
+    return head === BACKDROP_KEY && id !== undefined && id !== keep && (over.includes(id) || (!!shown && !writing(id, now)))
+  })
+  await Promise.all(gone.map((key) => quiet(store.delete(key))))
 }
 
-/** 그림을 저장한다 (id: 이번 저장의 이름. 조각 키에 들어가 앞서 넣은 그림의 조각과 섞이지 않는다). 저장했으면 true.
- *  조각을 다 쓴 뒤에 목록을 쓰고, 그다음 다른 조각(앞서 넣은 그림, 쓰다 만 것)을 지운다.
+/** 읽을 때의 정리: 목록이 가리키지 않고 쓰는 중도 아닌 조각을 지운다 (겹친 저장이나 쓰다 만 저장이 남긴 것) */
+export const tidyBackdrop = (store: Store, now: number = Date.now()): Promise<void> => sweepParts(store, now)
+
+/** 그림을 저장한다 (id: 이번 저장의 이름, backdropId 로 만든다. 조각 키에 들어가 다른 그림의 조각과 섞이지 않는다). 저장했으면 true.
+ *  조각을 다 쓴 뒤에 목록을 쓰고, 그다음 주인 없는 조각을 지운다 (sweepParts). 갈아 끼울 그림은 목록을 쓰기 바로 전에 읽는다:
+ *  조각을 쓰는 사이에 다른 패널이 넣은 그림도 내 목록이 덮으므로 그 조각까지 지운다.
+ *  여러 패널의 저장·빼기가 겹치면 목록을 마지막에 바꾼 쪽이 남는다. 그 그림의 조각은 아무도 지우지 않는다.
  *  쓰다가 실패하면 이번 조각을 지우고 false: 목록은 아직 앞서 넣은 그림을 가리키므로 그 그림이 그대로 보인다 */
-export async function saveBackdrop(store: Store, pic: Backdrop, id: string): Promise<boolean> {
+export async function saveBackdrop(store: Store, pic: Backdrop, id: string, now: number = Date.now()): Promise<boolean> {
   const parts = splitParts(pic.url)
   if (!parts.length || parts.length > MAX_PARTS) return false
-  const mine = partKeys({ id, parts: parts.length })
-  const before = parseBackdrop(await store.get(BACKDROP_KEY).catch(() => null))
   const { url, ...rest } = pic
   const list: Listing = { ...rest, id, parts: parts.length, chars: url.length }
+  const mine = partKeys(list)
+  let before: Listing | null = null
   try {
     for (const [i, part] of parts.entries()) await store.set(mine[i], part as never)
+    before = parseBackdrop(await store.get(BACKDROP_KEY).catch(() => null))
     await store.set(BACKDROP_KEY, list as never)
   } catch {
     await Promise.all(mine.map((key) => quiet(store.delete(key))))
     return false
   }
-  await sweepParts(store, before, mine)
+  await sweepParts(store, now, list, before?.id === id ? null : before)
   return true
 }
 
-/** 그림을 뺀다. 목록을 먼저 지운다 (지우지 못하면 false 이고 그림은 그대로다). 그다음 조각을 모두 지운다 */
-export async function removeBackdrop(store: Store): Promise<boolean> {
+/** 그림을 뺀다. 목록을 먼저 지운다 (지우지 못하면 false 이고 그림은 그대로다). 그다음 그 그림의 조각과 주인 없는 조각을 지운다 */
+export async function removeBackdrop(store: Store, now: number = Date.now()): Promise<boolean> {
   const before = parseBackdrop(await store.get(BACKDROP_KEY).catch(() => null))
   try {
     await store.delete(BACKDROP_KEY)
   } catch {
     return false
   }
-  await sweepParts(store, before)
+  await sweepParts(store, now, null, before)
   return true
+}
+
+/** 차례로 하기: 맡긴 일을 앞서 맡긴 일이 끝난 뒤에 시작한다 (앞의 것이 실패해도 이어 간다).
+ *  한 패널 안에서 넣기와 빼기가 이어질 때 저장소에 쓰는 일이 겹치지 않게 한다 */
+export function inTurn(): <T>(work: () => Promise<T>) => Promise<T> {
+  let last: Promise<unknown> = Promise.resolve()
+  return (work) => {
+    const mine = last.then(work)
+    last = quiet(mine)
+    return mine
+  }
 }
 
 // ── 그림 검사와 줄이기 ──────────────────────────────────────────────
