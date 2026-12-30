@@ -1,12 +1,12 @@
 // 목록이 보이는 모양의 설정: 순서, 캐릭터 크기, 보고 있는 곳의 색, 목록 모양과 접힌 묶음.
 // 값마다 화면에 쓰는 일(use)이 있고, 읽기(load)와 저장(save)은 storedSetting 이 맡는다. 설정을 하나 더 두려면 같은 모양으로 더한다
 import { compactList, parseSize, parseView, pickValue, SIZE_KEY, sizeVars, VIEW_COLORS, VIEW_KEY, viewCss, type Size, type View } from '../custom'
-import { foldMemory, FOLDS_KEY, latestRead, LAYOUT_KEY, parseFolds, parseLayout, type Folds, type ListLayout } from '../groups'
+import { foldMemory, FOLDS_KEY, LAYOUT_KEY, parseFolds, parseLayout, type Folds, type ListLayout } from '../groups'
 import { DEFAULT_ORDER, ORDER_KEY, parseOrder, type Kind } from '../sessions'
 import './dom' // 본 스타일을 먼저 넣는다 (viewStyle 은 그 뒤)
 import { readLocal, readLocalJson, writeLocal } from './local'
 import { render } from './redraw'
-import { plainRead, storedSetting } from './setting'
+import { storedSetting } from './setting'
 
 // ── 순서 ──────────────────────────────────────────────
 
@@ -18,8 +18,7 @@ function useOrder(v: unknown): void {
   render()
 }
 
-/** 다른 설정과 달리, 못 읽으면 지금 순서를 두지 않고 기본 순서로 그린다 */
-export const { load: loadOrder, save: saveOrder } = storedSetting<Kind[]>(ORDER_KEY, useOrder, plainRead({ failed: null }))
+export const { load: loadOrder, save: saveOrder } = storedSetting<Kind[]>(ORDER_KEY, useOrder)
 
 // ── 캐릭터 크기 ──────────────────────────────────────────────
 
@@ -77,7 +76,7 @@ function markView(): void {
   if (pick && pick.value !== want && document.activeElement !== pick) pick.value = want
 }
 
-const viewSetting = storedSetting<View>(VIEW_KEY, useView, plainRead({ keepOwn: true }))
+const viewSetting = storedSetting<View>(VIEW_KEY, useView)
 export const loadView = viewSetting.load
 export function saveView(next: View): Promise<void> {
   clearTimeout(viewSaveTimer)
@@ -116,7 +115,7 @@ function useLayout(v: unknown): void {
   render()
 }
 
-export const { reads: layoutReads, save: saveLayout } = storedSetting<ListLayout>(LAYOUT_KEY, useLayout, latestRead)
+export const { reads: layoutReads, save: saveLayout } = storedSetting<ListLayout>(LAYOUT_KEY, useLayout)
 
 function useFolds(next: Folds): void {
   folds = next
