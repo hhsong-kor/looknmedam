@@ -175,7 +175,7 @@ orca plugin dev watch . --json   # 加载到 Orca，保存时自动重新加载
   - `sync.ts`（读取所有工作区）、`events.ts`（Orca 发来的事件）、`rows.ts`（单个会话的状态变化）、`screens.ts`（读取终端画面）、`tabs.ts`（标签名与前台标签）、`titles.ts`、`seen.ts`、`closing.ts`
   - `list.ts`（面板列表、状态栏、通知）、`requests.ts`（面板请求）、`open.ts`、`pins.ts`
 - `panel/index.html` → `src/panel.ts`：侧边栏面板：读取列表、绘制、处理点击。各部分在 `src/panel/`：
-  - `style.ts`（颜色变量与布局 CSS）、`list.ts`（把列表放到画面上）、`look.ts`（顺序、大小、主题、颜色、列表样式、折叠）、`backdrop.ts`（“我的图片”主题的图片）、`decor.ts`（主题装饰与飘落的小图）、`settings.ts`（⚙ 界面）、`slots.ts` 与 `pictures.ts`（自定义图片）、`marks.ts`（书签）
+  - `style.ts`（颜色变量与布局 CSS）、`list.ts`（把列表放到画面上）、`look.ts`（顺序、大小、主题、颜色、列表样式、折叠）、`backdrop.ts`（“我的图片”主题的图片）、`decor.ts`（主题装饰）、`fall.ts`（完成时飘落的小图）、`settings.ts`（⚙ 界面）、`slots.ts` 与 `pictures.ts`（自定义图片）、`marks.ts`（书签）
   - 卡片 HTML 在 `src/chips.ts`
 - `src/i18n.ts`：界面文字（英语、韩语、中文、日语）
 - `src/characters.ts`：由 `art/dam/` 生成的 Dam 图（`node tools/gen-characters.mjs`，请勿手动修改）

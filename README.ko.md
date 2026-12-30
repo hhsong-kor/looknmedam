@@ -175,7 +175,7 @@ orca plugin dev watch . --json   # Orca에 올려 두고 저장할 때마다 다
   - `sync.ts`(모든 워크스페이스 읽기), `events.ts`(Orca가 알려 오는 것), `rows.ts`(세션 하나의 상태 바꾸기), `screens.ts`(터미널 화면 읽기), `tabs.ts`(탭 이름과 앞 탭), `titles.ts`, `seen.ts`, `closing.ts`
   - `list.ts`(패널 목록, 상태 표시줄, 알림), `requests.ts`(패널 요청 처리), `open.ts`, `pins.ts`
 - `panel/index.html` → `src/panel.ts`: 사이드바 패널. 목록 읽기, 그리기, 누름 처리. 부품은 `src/panel/`에 있음:
-  - `style.ts`(색 변수와 배치 CSS), `list.ts`(목록을 화면에 놓기), `look.ts`(순서, 크기, 테마, 색, 목록 모양, 접힘), `backdrop.ts`(내 그림 테마의 그림), `decor.ts`(테마 장식과 날리는 조각), `settings.ts`(⚙ 화면), `slots.ts`·`pictures.ts`(내 그림), `marks.ts`(책갈피)
+  - `style.ts`(색 변수와 배치 CSS), `list.ts`(목록을 화면에 놓기), `look.ts`(순서, 크기, 테마, 색, 목록 모양, 접힘), `backdrop.ts`(내 그림 테마의 그림), `decor.ts`(테마 장식), `fall.ts`(완료되면 날리는 조각), `settings.ts`(⚙ 화면), `slots.ts`·`pictures.ts`(내 그림), `marks.ts`(책갈피)
   - 칩 HTML은 `src/chips.ts`
 - `src/i18n.ts`: 화면 글자 (영어·한국어·중국어·일본어)
 - `src/characters.ts`: `art/dam/`에서 만든 담이 그림 (`node tools/gen-characters.mjs`로 다시 만듦, 직접 고치지 않음)

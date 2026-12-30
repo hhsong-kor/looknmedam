@@ -8,11 +8,12 @@ import { isCharacterKey, PREFS_KEY, SIZE_KEY, VIEW_KEY } from './custom'
 import { FOLDS_KEY, focusTargets, LAYOUT_KEY, listEntries, movedHeads, retryRead, settledWithin } from './groups'
 import { isPinKey } from './pins'
 import { loadBackdrop } from './panel/backdrop'
-import { fall, placeDecor } from './panel/decor'
+import { placeDecor } from './panel/decor'
 import { $, byData, lang, m, setHtml } from './panel/dom'
+import { fall } from './panel/fall'
 import { focusSelector } from './panel/focus'
 import { fitHeads, fitTabs, focusTab, foldClick, listShown, placeTip, setList } from './panel/list'
-import { applyLook, foldMem, folds, layout, layoutKnown, layoutReads, loadOrder, loadSize, loadTheme, loadView, order } from './panel/look'
+import { applyLook, foldMem, folds, layout, layoutKnown, layoutReads, loadOrder, loadSize, loadTheme, loadView, look, order } from './panel/look'
 import { openingPin, openPin, say, togglePin } from './panel/marks'
 import { loadPrefs } from './panel/prefs'
 import { connect } from './panel/redraw'
@@ -87,7 +88,7 @@ function paint(): boolean {
 function apply(snap: Snapshot): boolean {
   if (snap.rev < rev) return false // 늦게 도착한 옛 목록: 건너뛴다 (제대로 온 것으로 치지 않는다. 맞춰 둔 다시 읽기가 남는다)
   rev = snap.rev
-  if (finishedNow(kindsGot, snap.rows)) fall() // 세션이 방금 완료됐다: 테마의 조각을 한 번 날린다 (조각은 목록 위에 뜨므로 그리기 전에 띄워도 같다)
+  if (finishedNow(kindsGot, snap.rows)) fall(look.piece) // 세션이 방금 완료됐다: 테마의 조각을 한 번 날린다 (조각은 목록 위에 뜨므로 그리기 전에 띄워도 같다)
   kindsGot = kindsOf(snap.rows)
   state.rows = snap.rows
   state.counts = snap.counts

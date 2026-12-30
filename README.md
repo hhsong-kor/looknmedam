@@ -175,7 +175,7 @@ orca plugin dev watch . --json   # load into Orca and reload on save
   - `sync.ts` (reads every workspace), `events.ts` (what Orca reports), `rows.ts` (state changes of one session), `screens.ts` (reads terminal screens), `tabs.ts` (tab names, front tab), `titles.ts`, `seen.ts`, `closing.ts`
   - `list.ts` (panel list, status bar, notifications), `requests.ts` (panel requests), `open.ts`, `pins.ts`
 - `panel/index.html` → `src/panel.ts`: the sidebar panel: reads the list, draws it, handles clicks. The parts are in `src/panel/`:
-  - `style.ts` (colour variables and layout CSS), `list.ts` (puts the list on screen), `look.ts` (order, size, theme, colour, list style, folds), `backdrop.ts` (the picture of the My picture theme), `decor.ts` (theme decorations and falling pieces), `settings.ts` (the ⚙ screen), `slots.ts` and `pictures.ts` (your pictures), `marks.ts` (bookmarks)
+  - `style.ts` (colour variables and layout CSS), `list.ts` (puts the list on screen), `look.ts` (order, size, theme, colour, list style, folds), `backdrop.ts` (the picture of the My picture theme), `decor.ts` (theme decorations), `fall.ts` (pieces that fall when a session finishes), `settings.ts` (the ⚙ screen), `slots.ts` and `pictures.ts` (your pictures), `marks.ts` (bookmarks)
   - chip HTML lives in `src/chips.ts`
 - `src/i18n.ts`: UI text (English, Korean, Chinese, Japanese)
 - `src/characters.ts`: Dam drawings generated from `art/dam/` (`node tools/gen-characters.mjs`; do not edit by hand)
