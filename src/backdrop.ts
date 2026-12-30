@@ -50,6 +50,8 @@ const HEX = /^#[0-9A-Fa-f]{6}$/
 const count = (v: unknown, max: number): v is number => typeof v === 'number' && Number.isInteger(v) && v > 0 && v <= max
 /** 그림의 가로·세로(px)로 받는 범위 */
 const MAX_SIDE = 100_000
+/** 파일 이름은 여든 자까지 둔다. 넣을 때(패널)와 읽을 때(parseBackdrop) 같은 함수로 자른다: 넣은 직후와 다시 연 뒤에 같은 이름이 보이게 */
+export const shortName = (name: string): string => name.slice(0, 80)
 
 /** 그 그림의 조각 키들 */
 const partKeys = (list: Pick<Listing, 'id' | 'parts'>): string[] => Array.from({ length: list.parts }, (_, i) => partKey(list.id, i))
@@ -72,7 +74,7 @@ export function parseBackdrop(v: unknown): Listing | null {
     id: o.id, parts: o.parts, chars: o.chars, w: o.w, h: o.h, sw: o.sw,
     edge: typeof o.edge === 'string' && HEX.test(o.edge) ? o.edge : null,
     hue: typeof o.hue === 'number' && o.hue >= 0 && o.hue < 360 ? o.hue : null,
-    name: typeof o.name === 'string' ? o.name.slice(0, 80) : ''
+    name: typeof o.name === 'string' ? shortName(o.name) : ''
   }
 }
 

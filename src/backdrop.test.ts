@@ -2,10 +2,11 @@
 import { assert, test } from 'orca/testing'
 import {
   adviceOf, BACKDROP_KEY, backdropId, edgeColor, hueOf, inTurn, isBackdropKey, isMoving, MAX_BACKDROP_CHARS, MAX_PARTS, OWN_WIDTH, ownCss, ownView, parseBackdrop, parseLocalBackdrop, partKey, pictureKind,
-  readBackdrop, removeBackdrop, saveBackdrop, shrinkTries, splitParts, tidyBackdrop, tileFits, WRITING_MS, type Backdrop, type Store
+  readBackdrop, removeBackdrop, saveBackdrop, shortName, shrinkTries, splitParts, tidyBackdrop, tileFits, WRITING_MS, type Backdrop, type Store
 } from './backdrop'
 import { contrast, rgbOf } from './color'
 import { MAX_SAVE_CHARS } from './custom'
+import { panelFile } from './panel-source'
 
 const HEAD = 'data:image/webp;base64,'
 const picture = (chars: number, fill = 'A'): Backdrop => ({ url: HEAD + fill.repeat(chars - HEAD.length), w: 1600, h: 900, sw: 840, edge: '#CFE0E2', hue: 205, name: '산_풍경.png' })
@@ -375,6 +376,21 @@ test('목록 검사: CSS 와 화면에 들어가는 값이라 모양이 맞는 �
 const bytes = (...parts: (string | Iterable<number>)[]) => Uint8Array.from(parts.flatMap((p) => (typeof p === 'string' ? [...p].map((c) => c.charCodeAt(0)) : [...p])))
 const PNG_HEAD = [0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]
 const chunk = (type: string, size = 0) => bytes([0, 0, 0, size], type, new Array(size + 4).fill(0))
+
+test('파일 이름은 넣을 때와 읽을 때 같은 길이(80자)로 자른다: 넣은 직후와 다시 읽은 뒤의 이름이 같다', async () => {
+  const long = `${'긴_이름_'.repeat(40)}.png`
+  assert.equal(shortName(long), long.slice(0, 80))
+  assert.equal(shortName('산_풍경.png'), '산_풍경.png')
+  // 읽을 때 (저장소의 목록, 이 창에 기억해 둔 것)
+  assert.equal(parseBackdrop({ id: 'a1', parts: 1, chars: 500, w: 10, h: 10, sw: 10, name: long })?.name, shortName(long))
+  assert.equal(parseLocalBackdrop({ ...picture(500), name: long })?.name, shortName(long))
+  // 넣을 때: 패널은 파일 이름을 같은 함수로 잘라 넣는다 → 넣은 그림과 다시 읽은 그림이 같다
+  assert.match(panelFile('backdrop.ts'), /name: shortName\(file\.name\)/)
+  const { store } = fakeStore()
+  const put = { ...picture(500), name: shortName(long) }
+  await saveBackdrop(store, put, AAA, T0)
+  assert.deepEqual(await readBackdrop(store), put)
+})
 
 test('이 창에 기억해 둔 그림(localStorage)도 같은 규칙으로 검사한다: 그림이 아니거나 한도를 넘거나 크기가 틀리면 없는 것으로', () => {
   const pic = picture(500)

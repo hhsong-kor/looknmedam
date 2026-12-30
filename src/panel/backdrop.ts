@@ -1,7 +1,7 @@
 // 내 그림 테마의 그림: 읽기, 넣기(줄여서 나눠 저장), 빼기, 진행·오류 안내.
 // 그림은 이 컴퓨터의 플러그인 저장소와 이 창의 localStorage 에만 둔다 (워커·문제 신고로 보내지 않는다)
 import {
-  backdropId, edgeColor, hueOf, inTurn, isMoving, MAX_BACKDROP_CHARS, OWN_WIDTH, parseLocalBackdrop, pictureKind, readBackdrop, removeBackdrop, saveBackdrop, shrinkTries, tidyBackdrop,
+  backdropId, edgeColor, hueOf, inTurn, isMoving, MAX_BACKDROP_CHARS, OWN_WIDTH, parseLocalBackdrop, pictureKind, readBackdrop, removeBackdrop, saveBackdrop, shortName, shrinkTries, tidyBackdrop,
   type Backdrop
 } from '../backdrop'
 import type { Note } from '../custom'
@@ -101,7 +101,7 @@ export async function putBackdrop(file: File | undefined): Promise<Backdrop | nu
     if (!fit) return fail(m.ownError)
     const sample = scaled(pic, w, h, Math.min(w, SAMPLE_PX))
     const px = (sample.getContext('2d') as CanvasRenderingContext2D).getImageData(0, 0, sample.width, sample.height).data
-    made = { ...fit, w, h, edge: edgeColor(px.subarray((sample.height - 1) * sample.width * 4)), hue: hueOf(px), name: file.name }
+    made = { ...fit, w, h, edge: edgeColor(px.subarray((sample.height - 1) * sample.width * 4)), hue: hueOf(px), name: shortName(file.name) }
   } catch (e) {
     console.warn('looknmedam: could not read the picture', e)
     return fail(m.ownError)
