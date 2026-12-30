@@ -10,6 +10,7 @@ import { blend, contrast, hexOf, rgbOf, type Rgb } from './color'
 import { artOf, CHIP_TEXT, DEFAULT_VIEW, folderArtOf, MODE_ROOT, PLAIN_DAMS, settingsHtml, SIZES, VIEW_BASE, VIEW_COLORS, viewCss, type CustomArt, type Mode, type Prefs, type Size, type View } from './custom'
 import { LIST_LAYOUTS, type ListLayout } from './groups'
 import { MESSAGES, t, type Lang } from './i18n'
+import { panelFile } from './panel-source'
 import { STYLE } from './panel/style'
 import { DEFAULT_ORDER, type Kind, type Row } from './sessions'
 import {
@@ -439,6 +440,10 @@ test('아래 장식: 목록이 장식의 자리로 내려오면 그만큼 내리
   assert.equal(decorRoom(theme('sakura')), 72)
   assert.equal(decorRoom(theme('knit')), 64)
   for (const th of THEMES) assert.ok(decorRoom(th) > th.bottom.h)
+})
+
+test('글꼴을 읽은 뒤에는 탭·머리 줄에 이어 아래 장식의 자리도 다시 잰다 (탭이 한 줄 늘거나 줄면 목록의 끝이 움직인다)', () => {
+  assert.match(panelFile('decor.ts'), /addEventListener\('loadingdone', \(\) => \{\n  fitTabs\(\)\n  fitHeads\(\)\n  placeDecor\(\)\n\}\)/)
 })
 
 // ── 화면의 모습과 담이 ──────────────────────────────────────────────
