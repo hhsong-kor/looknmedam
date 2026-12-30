@@ -216,6 +216,31 @@ test('움직이는 그림은 받지 않는다: 움직이는 PNG(acTL)와 움직�
   assert.equal(isMoving(bytes(PNG_HEAD, [0, 0, 0])), false)
 })
 
+test('움직이는 그림 검사는 깨진 파일에서도 곧 끝난다: 조각 길이의 맨 윗자리가 켜진 PNG, 파일 끝을 넘는 길이, 잘린 파일, 같은 모양의 WebP', () => {
+  // 길이 FF FF FF F4: 부호 있게 읽으면 -12 라 다음 자리가 제자리다 (16바이트)
+  assert.equal(isMoving(bytes(PNG_HEAD, [0xff, 0xff, 0xff, 0xf4], 'IHDR')), false)
+  // 빈 IHDR 다음의 길이 FF FF FF E8: 부호 있게 읽으면 -24 라 앞 조각으로 되돌아간다 (32바이트)
+  assert.equal(isMoving(bytes(PNG_HEAD, chunk('IHDR'), [0xff, 0xff, 0xff, 0xe8], 'tEXt', [0, 0, 0, 0])), false)
+  // 길이 80 00 00 00: 부호 있게 읽으면 파일 앞쪽 멀리로 간다
+  assert.equal(isMoving(bytes(PNG_HEAD, [0x80, 0, 0, 0], 'IHDR', [0, 0, 0, 0])), false)
+  // 길이가 파일 끝을 넘는 조각: 그 뒤는 읽지 않는다 (그 안에 acTL 글자가 있어도 조각 이름이 아니다)
+  assert.equal(isMoving(bytes(PNG_HEAD, [0, 0, 1, 0], 'IHDR', new Array(8).fill(0), 'acTL', new Array(8).fill(0))), false)
+  assert.equal(isMoving(bytes(PNG_HEAD, [0x7f, 0xff, 0xff, 0xff], 'IHDR')), false)
+  // 잘린 파일: 조각 머리(길이 4 + 이름 4)가 다 오기 전에 끝났다
+  assert.equal(isMoving(bytes(PNG_HEAD, chunk('IHDR', 13), [0, 0, 0, 8], 'ac')), false)
+  assert.equal(isMoving(bytes(PNG_HEAD)), false)
+  // 끝까지 IDAT 가 없는 파일도 조각 수만큼만 돈다
+  assert.equal(isMoving(bytes(PNG_HEAD, chunk('IHDR', 13), chunk('tEXt', 4), chunk('tEXt'))), false)
+  // WebP: 조각을 따라가지 않고 VP8X 의 표시 한 바이트만 본다. 길이 칸이 무엇이든, 표시 앞에서 잘렸든 곧 답한다
+  const riff = (...rest: (string | number[])[]) => bytes('RIFF', [0xff, 0xff, 0xff, 0xff], 'WEBP', ...rest)
+  assert.equal(isMoving(riff('VP8X', [0xff, 0xff, 0xff, 0xff], [0x02])), true)
+  assert.equal(isMoving(riff('VP8X', [0xff, 0xff, 0xff, 0xff], [0x10])), false)
+  assert.equal(isMoving(riff('VP8X', [10, 0, 0, 0])), false) // 표시 바이트 앞에서 잘렸다
+  assert.equal(isMoving(riff('VP8')), false)
+  assert.equal(isMoving(riff()), false)
+  assert.equal(isMoving(riff('ANIM', [0xff, 0xff, 0xff, 0xf4], [0x02])), false) // VP8X 가 아닌 자리의 같은 바이트
+})
+
 test('줄이기 순서: 가로 840px 에서 시작해 화질을 내리고, 그래도 크면 가로를 줄인다', () => {
   const tries = [...shrinkTries(1600, 900)]
   assert.deepEqual(tries.slice(0, 4).map((t) => [t.w, +t.q.toFixed(2)]), [[OWN_WIDTH, 0.86], [OWN_WIDTH, 0.74], [OWN_WIDTH, 0.62], [OWN_WIDTH, 0.5]])

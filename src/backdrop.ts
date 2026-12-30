@@ -150,14 +150,18 @@ export function pictureKind(b: Uint8Array): 'png' | 'jpeg' | 'webp' | null {
   return null
 }
 
-/** 움직이는 그림인가: 움직이는 PNG 는 첫 IDAT 앞에 acTL 이 있고, 움직이는 WebP 는 VP8X 의 움직임 표시(0x02)가 켜져 있다 */
+/** 움직이는 그림인가: 움직이는 PNG 는 첫 IDAT 앞에 acTL 이 있고, 움직이는 WebP 는 VP8X 의 움직임 표시(0x02)가 켜져 있다.
+ *  PNG 의 조각은 길이(4바이트, 부호 없음) + 이름(4) + 내용 + CRC(Cyclic Redundancy Check, 4)다. 깨진 파일의 길이를 믿고 따라가지 않는다:
+ *  다음 조각이 파일 끝을 넘거나 앞으로 나아가지 못하면 거기서 그친다 (부호 있게 읽으면 큰 길이가 음수가 되어 제자리를 돈다) */
 export function isMoving(b: Uint8Array): boolean {
   if (starts(b, PNG)) {
     for (let at = 8; at + 8 <= b.length; ) {
       const type = text(b, at + 4, 4)
       if (type === 'acTL') return true
       if (type === 'IDAT') return false
-      at += 12 + ((b[at] << 24) | (b[at + 1] << 16) | (b[at + 2] << 8) | b[at + 3])
+      const next = at + 12 + (((b[at] << 24) | (b[at + 1] << 16) | (b[at + 2] << 8) | b[at + 3]) >>> 0)
+      if (next <= at || next > b.length) return false
+      at = next
     }
     return false
   }
